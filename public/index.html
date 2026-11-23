@@ -1,0 +1,694 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="color-scheme" content="dark light" />
+  <title>WinPurge — Windows Optimizer &amp; Debloater</title>
+  <link rel="icon" type="image/png" href="/logo.png" />
+  <link rel="shortcut icon" href="/favicon.ico" />
+  <link rel="stylesheet" href="/styles.css" />
+</head>
+<body>
+  <div class="app-shell">
+    <!-- Left Navigation Sidebar -->
+    <aside class="sidebar">
+      <div class="sidebar-brand">
+        <img src="/logo.png" alt="WinPurge" width="32" height="32" class="brand-logo-img" />
+        <div class="brand-meta">
+          <h1 class="brand-title">WinPurge</h1>
+          <span class="privilege-pill" id="adminBadge">
+            <span class="privilege-dot" aria-hidden="true"></span>
+            <span id="adminBadgeText">Checking</span>
+          </span>
+        </div>
+      </div>
+
+      <nav class="sidebar-nav" id="mainNavTabs" role="tablist" aria-orientation="vertical" aria-label="Sections">
+        <button class="nav-tab active" id="navTabHome" data-tab="tab-home" type="button" role="tab" aria-selected="true" aria-controls="tab-home" tabindex="0">
+          <span class="nav-tab-label">
+            <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true">
+              <rect x="3" y="3" width="7" height="7" rx="1.5" />
+              <rect x="14" y="3" width="7" height="7" rx="1.5" />
+              <rect x="3" y="14" width="7" height="7" rx="1.5" />
+              <rect x="14" y="14" width="7" height="7" rx="1.5" />
+            </svg>
+            <span>Overview</span>
+          </span>
+        </button>
+
+        <button class="nav-tab" id="navTabHealth" data-tab="tab-health" type="button" role="tab" aria-selected="false" aria-controls="tab-health" tabindex="-1">
+          <span class="nav-tab-label">
+            <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true">
+              <polyline points="22 12 18 12 15 21 9 3 6 12 2 12" stroke-linecap="round" stroke-linejoin="round" />
+            </svg>
+            <span>PC Health</span>
+          </span>
+          <span class="nav-badge" id="navBadgeHealth">--%</span>
+        </button>
+
+        <button class="nav-tab" id="navTabPerf" data-tab="tab-perf" type="button" role="tab" aria-selected="false" aria-controls="tab-perf" tabindex="-1">
+          <span class="nav-tab-label">
+            <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true">
+              <path d="M12 3v3m6.36-.36-2.12 2.12M21 12h-3M6.36 5.64 8.48 7.76M3 12h3m9.5 3.5L12 12" stroke-linecap="round" />
+              <circle cx="12" cy="12" r="9" />
+            </svg>
+            <span>Performance</span>
+          </span>
+          <span class="nav-badge" id="navBadgePerf">--</span>
+        </button>
+
+        <button class="nav-tab" id="navTabEdge" data-tab="tab-edge" type="button" role="tab" aria-selected="false" aria-controls="tab-edge" tabindex="-1">
+          <span class="nav-tab-label">
+            <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true">
+              <circle cx="12" cy="12" r="9" />
+              <path d="M9 9l6 6M15 9l-6 6" stroke-linecap="round" />
+            </svg>
+            <span>Microsoft Edge</span>
+          </span>
+          <span class="nav-badge" id="navBadgeEdge">--</span>
+        </button>
+
+        <button class="nav-tab" id="navTabSpace" data-tab="tab-space" type="button" role="tab" aria-selected="false" aria-controls="tab-space" tabindex="-1">
+          <span class="nav-tab-label">
+            <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true">
+              <ellipse cx="12" cy="6" rx="8" ry="3" />
+              <path d="M4 6v6c0 1.66 3.58 3 8 3s8-1.34 8-3V6" />
+              <path d="M4 12v6c0 1.66 3.58 3 8 3s8-1.34 8-3v-6" />
+            </svg>
+            <span>Disk Cleanup</span>
+          </span>
+          <span class="nav-badge" id="navBadgeSpace">--</span>
+        </button>
+
+        <button class="nav-tab" id="navTabBloat" data-tab="tab-bloat" type="button" role="tab" aria-selected="false" aria-controls="tab-bloat" tabindex="-1">
+          <span class="nav-tab-label">
+            <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true">
+              <path d="M12 3l7 3v5c0 4.97-3.05 9.15-7 10-3.95-.85-7-5.03-7-10V6l7-3z" />
+            </svg>
+            <span>Apps &amp; Privacy</span>
+          </span>
+          <span class="nav-badge" id="navBadgeBloat">--</span>
+        </button>
+      </nav>
+
+      <div class="sidebar-footer">
+        <div class="sidebar-live-strip" aria-label="Live sensor pulse">
+          <div class="side-live-cell">
+            <span class="side-live-label">CPU</span>
+            <span class="side-live-val" id="sideLiveCpu">--%</span>
+          </div>
+          <div class="side-live-cell">
+            <span class="side-live-label">GPU</span>
+            <span class="side-live-val" id="sideLiveGpu">--</span>
+          </div>
+          <div class="side-live-cell">
+            <span class="side-live-label">RAM</span>
+            <span class="side-live-val" id="sideLiveRam">--%</span>
+          </div>
+        </div>
+
+        <div class="side-profile-badge" id="sideProfileBadge">Detecting profile...</div>
+
+        <dl class="sys-specs" aria-label="Detected hardware">
+          <div class="spec-row"><dt>CPU</dt><dd id="hwCpuShort">--</dd></div>
+          <div class="spec-row"><dt>GPU</dt><dd id="hwGpuShort">--</dd></div>
+          <div class="spec-row"><dt>RAM</dt><dd id="hwRamShort">--</dd></div>
+          <div class="spec-row"><dt>SSD</dt><dd id="hwDiskShort">--</dd></div>
+          <div class="spec-row"><dt>Board</dt><dd id="hwBoardShort">--</dd></div>
+        </dl>
+
+        <div class="sidebar-tools">
+          <button class="btn btn-ghost btn-xs" id="btnThemeToggle" type="button" title="Toggle dark or light theme">
+            <span id="themeToggleText">Light</span>
+          </button>
+          <button class="btn btn-ghost btn-xs" id="btnRescan" type="button">
+            <span id="btnRescanText">Rescan</span>
+          </button>
+          <button class="btn btn-ghost btn-xs" id="btnOpenConsole" type="button">Log</button>
+        </div>
+      </div>
+    </aside>
+
+    <!-- Main Content Pane -->
+    <main class="main-pane" id="mainPane">
+      <!-- Admin Elevation Alert Banner (shown when sys.isAdmin is false) -->
+      <div class="admin-elevation-banner" id="adminElevationBanner" hidden role="alert">
+        <div class="upgrade-banner-info">
+          <span class="tag-badge tag-warn">Run as Administrator</span>
+          <span class="upgrade-banner-text" id="adminElevationText">
+            WinPurge is running without Administrator privileges. Elevate for full registry, service, and Edge removal access.
+          </span>
+        </div>
+        <button class="btn btn-primary btn-sm" id="btnElevateAdmin" type="button">
+          <span id="btnElevateAdminText">Elevate WinPurge</span>
+        </button>
+      </div>
+
+      <!-- Server Upgrade Banner (shown only when backend serverVersion < 2) -->
+      <div class="server-upgrade-banner" id="serverUpgradeBanner" hidden role="status">
+        <div class="upgrade-banner-info">
+          <span class="tag-badge tag-warn">Snapshot Mode</span>
+          <span class="upgrade-banner-text">
+            Legacy server detected. Relaunch to enable 1Hz live telemetry, per-core CPU graphs, and adaptive hardware profiles.
+          </span>
+        </div>
+        <button class="btn btn-primary btn-sm" id="btnUpgradeServer" type="button">
+          Enable 1Hz Live Stream
+        </button>
+      </div>
+
+      <!-- TAB 1: OVERVIEW -->
+      <section class="tab-panel active" id="tab-home" role="tabpanel" aria-labelledby="navTabHome">
+        <header class="page-header">
+          <div>
+            <h2>System Overview</h2>
+            <p class="page-subtitle" id="sysOsLabel">Scanning system configuration...</p>
+          </div>
+          <div class="page-actions">
+            <button class="btn btn-primary" id="btnOptimizeEverythingNow" type="button">
+              Optimize Everything
+            </button>
+          </div>
+        </header>
+
+        <!-- Adaptive Hardware Profile Banner -->
+        <div class="profile-banner">
+          <div class="profile-banner-top">
+            <div class="profile-banner-main">
+              <div class="profile-title-row">
+                <h3 class="profile-title" id="profileName">Detecting PC Hardware...</h3>
+                <div class="profile-badges" id="profileBadges"></div>
+              </div>
+              <p class="profile-tagline" id="profileTagline">
+                Analyzing CPU topology, GPU capabilities, memory layout, and storage configuration...
+              </p>
+            </div>
+            <div class="profile-banner-actions">
+              <button class="btn btn-primary btn-sm" id="btnApplyProfileTop" type="button">
+                Apply Optimal Profile
+              </button>
+            </div>
+          </div>
+          <div class="profile-chip-row" id="profileDecisionsPreview"></div>
+        </div>
+
+        <!-- 4-Column Real-Time Metric Strip -->
+        <div class="metric-strip metric-strip-4" aria-label="Key system metrics">
+          <div class="metric-cell">
+            <div class="metric-top">
+              <span class="metric-label">CPU &amp; Load</span>
+              <span class="metric-value" id="ovCpuVal">--%</span>
+            </div>
+            <div class="mini-bar" aria-hidden="true">
+              <div class="mini-bar-cpu" id="ovCpuBar"></div>
+            </div>
+            <p class="metric-sub" id="ovCpuSub">Detecting processor...</p>
+          </div>
+
+          <div class="metric-cell">
+            <div class="metric-top">
+              <span class="metric-label">GPU &amp; Temp</span>
+              <span class="metric-value" id="ovGpuVal">--</span>
+            </div>
+            <div class="mini-bar" aria-hidden="true">
+              <div class="mini-bar-gpu" id="ovGpuBar"></div>
+            </div>
+            <p class="metric-sub" id="ovGpuSub">Detecting graphics...</p>
+          </div>
+
+          <div class="metric-cell">
+            <div class="metric-top">
+              <span class="metric-label">Memory</span>
+              <span class="metric-value" id="ramRatioText">-- / -- GB</span>
+            </div>
+            <div class="mini-bar" aria-hidden="true">
+              <div class="mini-bar-ram" id="ramBarUsed"></div>
+            </div>
+            <div class="metric-sub-row">
+              <span class="metric-sub" id="ramSummarySub">-- processes</span>
+              <button class="btn-link" id="btnFlushRamTop" type="button">
+                <span id="btnFlushRamTopText">Free RAM</span>
+              </button>
+            </div>
+          </div>
+
+          <div class="metric-cell metric-cell-dual">
+            <div class="metric-dual-block">
+              <div class="metric-top">
+                <span class="metric-label">Space to Free</span>
+                <span class="metric-value metric-value-sm" id="totalReclaimValue">0.00 GB</span>
+              </div>
+              <div class="mini-bar" aria-hidden="true">
+                <div class="mini-bar-used" id="diskBarUsed"></div>
+                <div class="mini-bar-reclaim" id="diskBarReclaim"></div>
+              </div>
+              <p class="metric-sub" id="diskSummarySub">Scanning system drive...</p>
+            </div>
+            <div class="metric-dual-divider" aria-hidden="true"></div>
+            <div class="metric-dual-block">
+              <div class="metric-top">
+                <span class="metric-label">PC Score</span>
+                <span class="metric-value metric-value-sm" id="healthScoreText">--%</span>
+              </div>
+              <div class="mini-bar" aria-hidden="true">
+                <div class="mini-bar-health" id="healthBarScore"></div>
+              </div>
+              <div class="metric-sub-row">
+                <span class="metric-sub" id="healthDetailText">Checking optimization state...</span>
+                <button class="btn-link" id="btnOpenHealthFromOverview" type="button">Health charts</button>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- Recommended Actions Grouped List -->
+        <div class="section-label-row">
+          <h3>Recommended Actions</h3>
+          <span class="section-hint" id="overviewSelectionHint">Ready for your PC config</span>
+        </div>
+
+        <div class="setting-group">
+          <div class="action-row">
+            <div class="action-row-info">
+              <div class="action-row-title">Apply Best Hardware Config</div>
+              <p class="action-row-desc" id="homePerfSub">
+                Tunes CPU power plan, GPU scheduling, memory management, SSD filesystem flags, and network latency for your detected hardware.
+              </p>
+            </div>
+            <div class="action-row-controls">
+              <button class="btn btn-ghost btn-sm" id="btnCustomizePerf" type="button">Details</button>
+              <button class="btn btn-primary btn-sm" id="btnOneClickBestConfig" type="button">Apply Config</button>
+            </div>
+          </div>
+
+          <div class="action-row">
+            <div class="action-row-info">
+              <div class="action-row-title">Remove Microsoft Edge</div>
+              <p class="action-row-desc" id="homeEdgeSub">
+                Removes browser binaries, duplicate EdgeCore engine, update services, and locks Windows Update against reinstall.
+              </p>
+              <label class="switch-inline">
+                <input type="checkbox" switch id="chkHomeIncludeWebView2" />
+                <span>Also remove Edge WebView2 Runtime (only if you don&rsquo;t need embedded web apps)</span>
+              </label>
+            </div>
+            <div class="action-row-controls">
+              <button class="btn btn-ghost btn-sm" id="btnCustomizeEdge" type="button">Inspect</button>
+              <button class="btn btn-danger btn-sm" id="btnOneClickRemoveEdge" type="button">
+                <span id="btnOneClickRemoveEdgeText">Remove Edge</span>
+              </button>
+            </div>
+          </div>
+
+          <div class="action-row">
+            <div class="action-row-info">
+              <div class="action-row-title">Clean Disk Caches</div>
+              <p class="action-row-desc" id="homeSpaceSub">
+                Deletes dead shader caches, leftover Windows Update packages, logs, and temp directories.
+              </p>
+            </div>
+            <div class="action-row-controls">
+              <button class="btn btn-ghost btn-sm" id="btnCustomizeSpace" type="button">Choose</button>
+              <button class="btn btn-ghost btn-sm" id="btnOneClickCleanSpace" type="button">
+                <span id="btnOneClickCleanSpaceText">Clean Junk</span>
+              </button>
+            </div>
+          </div>
+
+          <div class="action-row">
+            <div class="action-row-info">
+              <div class="action-row-title">Remove Windows Bloatware &amp; Slop</div>
+              <p class="action-row-desc" id="homeBloatSub">
+                Uninstalls pre-bundled Microsoft slop and deprovisions it from your Windows image.
+              </p>
+            </div>
+            <div class="action-row-controls">
+              <button class="btn btn-ghost btn-sm" id="btnCustomizeBloat" type="button">Choose</button>
+              <button class="btn btn-ghost btn-sm" id="btnOneClickRemoveBloat" type="button">
+                <span id="btnOneClickRemoveBloatText">Remove Slop</span>
+              </button>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- TAB 1.5: PC HEALTH -->
+      <section class="tab-panel" id="tab-health" role="tabpanel" aria-labelledby="navTabHealth">
+        <header class="page-header">
+          <div>
+            <h2>PC Health</h2>
+            <p class="page-subtitle" id="healthSubtitle">Live hardware telemetry, thermal headroom, memory footprint, storage status, and 6-pillar health balance.</p>
+          </div>
+          <div class="page-actions">
+            <span class="stream-pill is-snapshot" id="healthStreamPill">SNAPSHOT</span>
+            <span class="health-updated-label" id="healthLastUpdated">Snapshot loaded</span>
+            <label class="switch-inline" title="Stream live CPU, GPU, RAM, storage, and network sensors every 1 second">
+              <input type="checkbox" switch id="chkHealthLive" checked />
+              <span>Live 1Hz</span>
+            </label>
+            <button class="btn btn-ghost btn-sm" id="btnRefreshHealth" type="button">
+              <span id="btnRefreshHealthText">Refresh</span>
+            </button>
+          </div>
+        </header>
+
+        <!-- Overall Health Hero & 6-Subsystem Breakdown -->
+        <div class="health-hero">
+          <div class="health-gauge-panel">
+            <div class="gauge-wrap" id="healthOverallGauge"></div>
+            <span class="tag-badge tag-ok" id="healthOverallStatus">Healthy</span>
+            <p class="gauge-opt-note" id="healthOptSummary">Optimization score: --%</p>
+          </div>
+
+          <div class="health-subsystems-panel">
+            <div class="panel-subhead">
+              <h3>Subsystem Health</h3>
+              <span class="section-hint">Weighted hardware, cleanliness &amp; privacy pillars</span>
+            </div>
+            <div class="subsystem-list" id="healthSubsystemsList"></div>
+          </div>
+        </div>
+
+        <!-- Collapsible Adaptive Profile Decisions -->
+        <details class="profile-details-card" id="healthProfileDetails">
+          <summary class="profile-details-summary">
+            <span class="details-summary-label">Why WinPurge chose this PC&rsquo;s profile settings</span>
+            <span class="details-summary-meta" id="healthProfileSummaryMeta">Hardware rules</span>
+          </summary>
+          <div class="profile-details-body" id="healthProfileDecisions">
+            <p class="section-hint">Waiting for hardware profile analysis...</p>
+          </div>
+        </details>
+
+        <!-- Live Hardware Charts Grid -->
+        <div class="health-charts-grid">
+          <article class="health-chart-card">
+            <div class="chart-card-head">
+              <div>
+                <div class="chart-card-title">CPU Utilization</div>
+                <div class="chart-big-num" id="healthCpuLoad">--%</div>
+              </div>
+              <span class="tag-badge" id="healthCpuBadge">-- MHz</span>
+            </div>
+            <div class="chart-box" id="healthCpuChart"></div>
+            <div class="core-matrix" id="healthCpuCores" hidden aria-label="Per-thread utilization"></div>
+            <dl class="chart-meta-grid" id="healthCpuMeta"></dl>
+          </article>
+
+          <article class="health-chart-card">
+            <div class="chart-card-head">
+              <div>
+                <div class="chart-card-title">GPU Thermals &amp; Load</div>
+                <div class="chart-big-num" id="healthGpuTemp">--</div>
+              </div>
+              <span class="tag-badge" id="healthGpuBadge">--</span>
+            </div>
+            <div class="chart-box" id="healthGpuChart"></div>
+            <div class="vram-bar-wrap" id="healthGpuVramBar"></div>
+            <dl class="chart-meta-grid" id="healthGpuMeta"></dl>
+          </article>
+
+          <article class="health-chart-card">
+            <div class="chart-card-head">
+              <div>
+                <div class="chart-card-title">Memory Footprint</div>
+                <div class="chart-big-num" id="healthRamPct">--%</div>
+              </div>
+              <div class="chart-head-right">
+                <span class="tag-badge" id="healthRamBadge">-- / -- GB</span>
+                <button class="btn btn-ghost btn-xs" id="btnFlushRamHealth" type="button">
+                  <span id="btnFlushRamHealthText">Free RAM</span>
+                </button>
+              </div>
+            </div>
+            <div class="chart-box" id="healthRamChart"></div>
+            <dl class="chart-meta-grid" id="healthRamMeta"></dl>
+            <div class="top-procs-section">
+              <div class="subcard-label">Top Memory Processes</div>
+              <div class="top-procs-list" id="healthTopProcs"></div>
+            </div>
+          </article>
+
+          <article class="health-chart-card">
+            <div class="chart-card-head">
+              <div>
+                <div class="chart-card-title">Storage &amp; All Drives</div>
+                <div class="chart-big-num" id="healthDiskFree">-- GB Free</div>
+              </div>
+              <span class="tag-badge tag-ok" id="healthDiskBadge">Healthy</span>
+            </div>
+            <div class="drives-mini-list" id="healthDrivesList"></div>
+            <div class="chart-box" id="healthDiskChart"></div>
+            <dl class="chart-meta-grid" id="healthDiskMeta"></dl>
+          </article>
+
+          <article class="health-chart-card health-chart-card-net">
+            <div class="chart-card-head">
+              <div>
+                <div class="chart-card-title">Network Real-Time</div>
+                <div class="chart-big-num" id="healthNetSpeed">-- KB/s</div>
+              </div>
+              <span class="tag-badge" id="healthNetBadge">--</span>
+            </div>
+            <div class="net-card-body">
+              <div class="chart-box" id="healthNetChart"></div>
+              <dl class="chart-meta-grid" id="healthNetMeta"></dl>
+            </div>
+          </article>
+
+          <article class="health-chart-card" id="healthBatteryCard" hidden>
+            <div class="chart-card-head">
+              <div>
+                <div class="chart-card-title">Battery &amp; Power</div>
+                <div class="chart-big-num" id="healthBatPct">--%</div>
+              </div>
+              <span class="tag-badge" id="healthBatBadge">Battery</span>
+            </div>
+            <dl class="chart-meta-grid" id="healthBatMeta"></dl>
+          </article>
+        </div>
+
+        <!-- Bottom Analytics: 6-Axis Radar + System Diagnostics -->
+        <div class="health-analytics-grid">
+          <article class="health-radar-card">
+            <div class="panel-subhead">
+              <h3>System Balance</h3>
+              <span class="section-hint">6-pillar profile</span>
+            </div>
+            <div class="radar-wrap" id="healthRadarChart"></div>
+          </article>
+
+          <article class="health-diag-card">
+            <div class="panel-subhead">
+              <h3>System Diagnostics</h3>
+              <span class="section-hint">Actionable hardware &amp; OS checks</span>
+            </div>
+            <div class="diag-list" id="healthDiagList"></div>
+          </article>
+        </div>
+      </section>
+
+      <!-- TAB 2: PERFORMANCE -->
+      <section class="tab-panel" id="tab-perf" role="tabpanel" aria-labelledby="navTabPerf">
+        <header class="page-header">
+          <div>
+            <h2>RAM, GPU &amp; CPU</h2>
+            <p class="page-subtitle">Safe, reversible optimizations matched to your hardware. Legacy troubleshooting toggles are off by default.</p>
+          </div>
+          <div class="page-actions">
+            <button class="btn btn-ghost btn-sm" id="btnRevertDefaults" type="button">Restore Defaults</button>
+            <button class="btn btn-ghost btn-sm" id="btnFlushRamPanel" type="button">
+              <span id="btnFlushRamPanelText">Free RAM</span>
+            </button>
+            <button class="btn btn-primary btn-sm" id="btnApplyPerfNow" type="button">Apply Selected</button>
+          </div>
+        </header>
+
+        <div class="inline-telemetry-bar">
+          <span class="inline-tel-label">Top RAM processes:</span>
+          <div class="inline-tel-items" id="topRamPillsContainer"></div>
+        </div>
+
+        <div class="perf-profile-note" id="perfProfileNote" hidden></div>
+
+        <div class="filter-pills" id="perfCategoryPills" role="group" aria-label="Filter performance optimizations">
+          <button class="filter-pill active" data-pcat="ALL" type="button">All</button>
+          <button class="filter-pill" data-pcat="GPU" type="button">GPU</button>
+          <button class="filter-pill" data-pcat="RAM" type="button">RAM</button>
+          <button class="filter-pill" data-pcat="CPU" type="button">CPU &amp; Network</button>
+        </div>
+
+        <div class="setting-group" id="perfCardsContainer"></div>
+      </section>
+
+      <!-- TAB 3: MICROSOFT EDGE -->
+      <section class="tab-panel" id="tab-edge" role="tabpanel" aria-labelledby="navTabEdge">
+        <header class="page-header">
+          <div>
+            <h2>Microsoft Edge</h2>
+            <p class="page-subtitle">Kills running Edge processes, deletes protected binaries and duplicate EdgeCore files, and blocks Windows Update reinstalls.</p>
+          </div>
+          <div class="page-actions">
+            <button class="btn btn-danger btn-sm" id="btnNukeEdgeNow" type="button">Remove Selected</button>
+          </div>
+        </header>
+
+        <dl class="inline-stats-grid" aria-label="Edge status">
+          <div class="inline-stat"><dt>Builds</dt><dd id="edgeStatVersions">--</dd></div>
+          <div class="inline-stat"><dt>Services</dt><dd id="edgeStatServices">--</dd></div>
+          <div class="inline-stat"><dt>Processes</dt><dd id="edgeStatProcs">--</dd></div>
+          <div class="inline-stat"><dt>Update Lock</dt><dd id="edgeStatLock">--</dd></div>
+        </dl>
+
+        <div class="setting-group" id="edgeCardsContainer"></div>
+      </section>
+
+      <!-- TAB 4: DISK CLEANUP -->
+      <section class="tab-panel" id="tab-space" role="tabpanel" aria-labelledby="navTabSpace">
+        <header class="page-header">
+          <div>
+            <h2>Disk Cleanup</h2>
+            <p class="page-subtitle">Cache directories sorted largest to smallest. Personal documents and browser bookmarks are untouched.</p>
+          </div>
+          <div class="page-actions">
+            <button class="btn btn-ghost btn-sm" id="btnSelectAllSpace" type="button">Select All</button>
+            <button class="btn btn-primary btn-sm" id="btnCleanSpaceNow" type="button">Clean Selected</button>
+          </div>
+        </header>
+
+        <div class="setting-group" id="spaceCardsContainer"></div>
+      </section>
+
+      <!-- TAB 5: APPS & PRIVACY -->
+      <section class="tab-panel" id="tab-bloat" role="tabpanel" aria-labelledby="navTabBloat">
+        <header class="page-header">
+          <div>
+            <h2>Apps &amp; Privacy</h2>
+            <p class="page-subtitle">Remove preinstalled Windows slop or configure system privacy and interface tweaks.</p>
+          </div>
+          <div class="page-actions">
+            <div class="segmented-control" id="subNavTabs" role="tablist" aria-orientation="horizontal" aria-label="Apps and Privacy views">
+              <button class="seg-btn active" id="subTabBtnApps" data-subtab="sub-apps" type="button" role="tab" aria-selected="true" aria-controls="sub-apps" tabindex="0">
+                Apps <span class="seg-count" id="subCountApps">0</span>
+              </button>
+              <button class="seg-btn" id="subTabBtnTweaks" data-subtab="sub-tweaks" type="button" role="tab" aria-selected="false" aria-controls="sub-tweaks" tabindex="-1">
+                Privacy &amp; UI <span class="seg-count" id="subCountTweaks">0</span>
+              </button>
+            </div>
+          </div>
+        </header>
+
+        <div class="sub-view active" id="sub-apps" role="tabpanel" aria-labelledby="subTabBtnApps">
+          <div class="filter-toolbar">
+            <search class="filter-controls">
+              <input type="search" id="bloatSearchInput" class="search-input" aria-label="Filter bloatware apps" placeholder="Filter apps..." />
+              <div class="filter-pills" id="bloatCategoryPills">
+                <button class="filter-pill active" data-cat="ALL" type="button">All</button>
+                <button class="filter-pill" data-cat="Cloud & Nagware" type="button">Cloud</button>
+                <button class="filter-pill" data-cat="Microsoft Slop" type="button">Slop</button>
+                <button class="filter-pill" data-cat="AI & Recall Slop" type="button">AI</button>
+                <button class="filter-pill" data-cat="Xbox & Gaming" type="button">Xbox</button>
+                <button class="filter-pill" data-cat="Optional Apps" type="button">Optional</button>
+              </div>
+              <label class="switch-inline">
+                <input type="checkbox" switch id="chkShowInstalledOnly" checked />
+                <span>Installed only</span>
+              </label>
+            </search>
+            <div class="page-actions">
+              <button class="btn btn-ghost btn-sm" id="btnSelectAllBloat" type="button">Select All</button>
+              <button class="btn btn-danger btn-sm" id="btnRemoveSelectedBloat" type="button">Remove Selected</button>
+            </div>
+          </div>
+
+          <div class="setting-group" id="bloatCardsContainer"></div>
+        </div>
+
+        <div class="sub-view" id="sub-tweaks" role="tabpanel" aria-labelledby="subTabBtnTweaks">
+          <div class="filter-toolbar">
+            <span class="section-hint">Toggle Windows Recall, Copilot, telemetry, and Explorer defaults.</span>
+            <div class="page-actions">
+              <button class="btn btn-ghost btn-sm" id="btnSelectUnappliedTweaks" type="button">Select Unapplied</button>
+              <button class="btn btn-ghost btn-sm" id="btnSelectAllTweaks" type="button">Select All</button>
+              <button class="btn btn-primary btn-sm" id="btnApplyTweaksNow" type="button">Apply Tweaks</button>
+            </div>
+          </div>
+
+          <div class="setting-group" id="tweaksCardsContainer"></div>
+        </div>
+      </section>
+    </main>
+
+    <!-- Minimal Bottom Action Bar -->
+    <footer class="action-bar">
+      <div class="action-bar-options">
+        <label class="switch-inline" title="Create a Windows System Restore Point before modifying settings">
+          <input type="checkbox" switch id="chkRestorePoint" checked />
+          <span>Restore Point</span>
+        </label>
+        <label class="switch-inline" title="Open a live Administrator PowerShell terminal window during execution">
+          <input type="checkbox" switch id="chkShowTerminal" checked />
+          <span>Live Terminal</span>
+        </label>
+        <label class="switch-inline" title="Simulate actions and calculate savings without modifying files or registry">
+          <input type="checkbox" switch id="chkDryRun" />
+          <span>Dry-Run</span>
+        </label>
+      </div>
+
+      <div class="action-bar-exec">
+        <div class="action-summary">
+          <span id="dockSummaryCount">0 selected</span>
+          <span aria-hidden="true">&middot;</span>
+          <strong id="dockSummarySize">0.00 GB to free</strong>
+        </div>
+        <button class="btn btn-primary" id="btnExecuteAll" type="button">
+          <span id="btnExecuteText">Run Selected</span>
+        </button>
+      </div>
+    </footer>
+  </div>
+
+  <!-- Native Modal: Execution Log -->
+  <dialog id="consoleModal" class="native-dialog console-dialog" closedby="any" aria-labelledby="consoleTitle">
+    <div class="dialog-header">
+      <div class="dialog-title-group">
+        <span class="pulse-dot" id="consolePulse" aria-hidden="true"></span>
+        <h2 id="consoleTitle">Execution Log</h2>
+        <span class="status-badge" id="consoleModeTag">READY</span>
+      </div>
+      <div class="dialog-header-right">
+        <span class="dialog-freed">Freed: <strong id="consoleFreedVal">0 MB</strong></span>
+        <form method="dialog">
+          <button type="submit" class="btn btn-ghost btn-sm" id="btnCloseConsole">Close</button>
+        </form>
+      </div>
+    </div>
+
+    <progress class="dialog-progress" id="consoleProgressBar" max="100" value="0" aria-label="Execution progress"></progress>
+
+    <div class="console-body" id="consoleLogList" role="log" aria-live="polite" tabindex="0">
+      <div class="log-line log-info">
+        <span class="log-ts">--:--:--</span>
+        <span class="log-badge">READY</span>
+        <span class="log-msg">WinPurge ready. Select actions or choose an Overview preset to begin.</span>
+      </div>
+    </div>
+  </dialog>
+
+  <!-- Native Modal: Restore Defaults Confirmation -->
+  <dialog id="revertConfirmDialog" class="native-dialog confirm-dialog" closedby="closerequest" aria-labelledby="revertDialogTitle">
+    <h2 id="revertDialogTitle">Restore Windows defaults?</h2>
+    <p class="dialog-desc">
+      This reverts RAM, GPU, CPU, SSD, mouse, and network performance tweaks back to standard Windows values (Balanced power plan, SysMain, WSearch, Ndu, and default MMCSS priorities).
+    </p>
+    <form method="dialog" class="dialog-actions">
+      <button value="cancel" class="btn btn-ghost" autofocus>Cancel</button>
+      <button value="confirm" class="btn btn-danger">Restore Defaults</button>
+    </form>
+  </dialog>
+
+  <script src="/app.js"></script>
+</body>
+</html>

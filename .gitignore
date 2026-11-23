@@ -1,0 +1,11 @@
+# Dependencies
+node_modules/
+
+# Execution jobs & local logs
+.jobs/
+*.log
+
+# Runtime temporary profiles
+.test_profile/
+.winpurge_runtime/
+temp_check.ps1
