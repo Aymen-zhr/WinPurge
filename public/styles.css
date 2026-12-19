@@ -2855,3 +2855,349 @@
     display: none !important;
   }
 }
+
+/* === V2 STRUCTURAL SHIM (Task 1) === */
+.app-shell {
+  grid-template-columns: 14.75rem minmax(0, 1fr);
+  grid-template-rows: auto minmax(0, 1fr);
+  grid-template-areas:
+    "topbar topbar"
+    "sidebar main";
+}
+
+.command-topbar {
+  grid-area: topbar;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem 1rem;
+  min-block-size: 3.25rem;
+  padding: 0.45rem 1rem;
+  background: var(--bg-sidebar);
+  border-block-end: 1px solid var(--border);
+  flex-wrap: wrap;
+}
+
+.topbar-left,
+.topbar-actions,
+.topbar-telemetry-strip {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  min-inline-size: 0;
+}
+
+.topbar-telemetry-strip {
+  gap: 0.55rem;
+  flex-wrap: wrap;
+}
+
+.topbar-metric {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.3rem;
+  padding: 0.2rem 0.5rem;
+  border-radius: var(--radius-sm);
+  background: var(--bg-surface);
+  border: 1px solid var(--border);
+  font-size: 0.75rem;
+  font-variant-numeric: tabular-nums;
+}
+
+.topbar-metric-label {
+  color: var(--text-muted);
+  font-weight: 600;
+  font-size: 0.68rem;
+}
+
+.topbar-metric-val {
+  font-family: var(--font-mono);
+  font-weight: 600;
+  color: var(--text-primary);
+}
+
+.privilege-pill[aria-disabled="false"] {
+  cursor: pointer;
+}
+
+.privilege-pill[aria-disabled="true"] {
+  cursor: default;
+}
+
+.console-nav-dot {
+  inline-size: 0.4rem;
+  block-size: 0.4rem;
+  border-radius: 50%;
+  background: var(--text-muted);
+}
+
+.console-nav-dot.is-running {
+  background: var(--warning);
+}
+
+.safety-summary-badge {
+  font-family: var(--font-mono);
+  font-size: 0.68rem;
+  color: var(--text-secondary);
+  padding: 0.05rem 0.35rem;
+  border-radius: 4px;
+  background: var(--bg-subtle);
+}
+
+.safety-summary-badge.is-dry-run {
+  color: var(--warning);
+}
+
+.safety-summary-badge.is-direct {
+  color: var(--danger);
+}
+
+.safety-popover {
+  margin: 0;
+  inset: 3.5rem 1rem auto auto;
+  inline-size: min(22rem, calc(100dvi - 2rem));
+  padding: 0.9rem 1rem;
+  border-radius: var(--radius-lg);
+  border: 1px solid var(--border-strong);
+  background: var(--bg-surface);
+  color: var(--text-primary);
+  box-shadow: 0 16px 40px rgb(0 0 0 / 0.45);
+}
+
+.safety-popover:popover-open {
+  display: flex;
+  flex-direction: column;
+  gap: 0.65rem;
+}
+
+.safety-popover-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+  padding-block-end: 0.45rem;
+  border-block-end: 1px solid var(--border);
+}
+
+.safety-popover-title {
+  font-size: 0.85rem;
+  font-weight: 600;
+}
+
+.safety-option-list {
+  display: flex;
+  flex-direction: column;
+  gap: 0.6rem;
+}
+
+.safety-option-row {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 0.75rem;
+  cursor: pointer;
+}
+
+.safety-option-copy {
+  display: flex;
+  flex-direction: column;
+  gap: 0.12rem;
+  min-inline-size: 0;
+}
+
+.safety-option-title {
+  font-size: 0.8rem;
+  font-weight: 600;
+  color: var(--text-primary);
+}
+
+.safety-option-desc {
+  font-size: 0.72rem;
+  color: var(--text-muted);
+}
+
+.main-pane {
+  view-transition-name: panel-stage;
+}
+
+.nav-group {
+  display: flex;
+  flex-direction: column;
+  gap: 0.18rem;
+}
+
+.nav-group + .nav-group {
+  margin-block-start: 0.65rem;
+}
+
+.nav-group-label {
+  padding: 0.15rem 0.65rem;
+  font-size: 0.66rem;
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--text-muted);
+}
+
+.hero-deck {
+  display: grid;
+  grid-template-columns: minmax(0, 1.55fr) minmax(15rem, 1fr);
+  gap: 0.9rem;
+  margin-block-end: 0.9rem;
+}
+
+.hero-profile-card {
+  margin-block-end: 0;
+}
+
+.profile-banner-top {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: start;
+  gap: 1rem;
+}
+
+.profile-banner-main {
+  flex: 1 1 auto;
+  min-inline-size: 0;
+}
+
+.hero-health-card {
+  display: flex;
+  align-items: center;
+  gap: 0.9rem;
+  padding: 1rem 1.15rem;
+  background: var(--bg-surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  min-inline-size: 0;
+}
+
+.gauge-wrap-compact {
+  inline-size: 5.75rem;
+  block-size: 5.75rem;
+  flex-shrink: 0;
+}
+
+.gauge-svg.gauge-compact .gauge-track,
+.gauge-svg.gauge-compact .gauge-arc {
+  stroke-width: 12;
+}
+
+.gauge-svg.gauge-compact .gauge-score {
+  font-size: 1.95rem;
+}
+
+.gauge-svg.gauge-compact .gauge-caption {
+  font-size: 0.68rem;
+}
+
+.hero-health-meta {
+  display: flex;
+  flex-direction: column;
+  gap: 0.4rem;
+  flex: 1 1 auto;
+  min-inline-size: 0;
+}
+
+.hero-health-meta .btn-link {
+  align-self: flex-start;
+  padding-inline: 0;
+}
+
+.hero-health-title-row {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 0.5rem;
+}
+
+.domain-matrix {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0.9rem;
+}
+
+.domain-card {
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  gap: 0.75rem;
+  padding: 1rem 1.15rem;
+  background: var(--bg-surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  min-inline-size: 0;
+}
+
+.domain-card-head {
+  display: flex;
+  align-items: center;
+  gap: 0.55rem;
+}
+
+.domain-card-icon {
+  color: var(--accent-text);
+  flex-shrink: 0;
+}
+
+.domain-card-title {
+  margin: 0;
+  font-size: 0.92rem;
+  font-weight: 600;
+  color: var(--text-primary);
+}
+
+.domain-card-desc {
+  margin-block-start: 0.4rem;
+  font-size: 0.8rem;
+  color: var(--text-secondary);
+  text-wrap: pretty;
+}
+
+.domain-card-toggle {
+  margin-block-start: 0.55rem;
+}
+
+.domain-card-actions {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 0.5rem;
+  flex-wrap: wrap;
+}
+
+.batch-queue-dock {
+  position: fixed;
+  inset: auto 1.25rem 1.25rem auto;
+  z-index: 40;
+  max-inline-size: min(46rem, calc(100dvi - 2.5rem));
+  padding: 0.65rem 1rem;
+  border-radius: 14px;
+  border: 1px solid var(--border-strong);
+  background: var(--bg-sidebar);
+  box-shadow: 0 12px 32px rgb(0 0 0 / 0.42);
+}
+
+.batch-dock-actions {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+}
+
+.batch-queue-dock[hidden] {
+  display: none !important;
+}
+
+@container main (inline-size < 58rem) {
+  .hero-deck {
+    grid-template-columns: 1fr;
+  }
+}
+
+@container main (inline-size < 46rem) {
+  .profile-banner-top,
+  .domain-matrix {
+    grid-template-columns: 1fr;
+  }
+}

@@ -38,6 +38,18 @@
     tweaks: new Set()
   };
 
+  const TAB_ORDER = [
+    'tab-home',
+    'tab-health',
+    'tab-perf',
+    'tab-tweaks',
+    'tab-bloat',
+    'tab-edge',
+    'tab-space'
+  ];
+  let activeTabId = 'tab-home';
+  let lastDockCount = 0;
+
   let activeBloatCategory = 'ALL';
   let activePerfCategory = 'ALL';
   let bloatSearchQuery = '';
@@ -48,6 +60,22 @@
     typeof CSS !== 'undefined' &&
     typeof CSS.supports === 'function' &&
     CSS.supports('selector(:has(*))');
+  const supportsSiblingIndex =
+    typeof CSS !== 'undefined' &&
+    typeof CSS.supports === 'function' &&
+    CSS.supports('animation-delay', 'calc(sibling-index() * 0.1s)');
+
+  function respectReducedMotion() {
+    return Boolean(window.matchMedia?.('(prefers-reduced-motion: reduce)').matches);
+  }
+
+  function applyStaggerIndices(container) {
+    if (!container || supportsSiblingIndex) return;
+    const children = container.children;
+    for (let i = 0; i < children.length; i++) {
+      children[i].style.setProperty('--sibling-index', String(Math.min(i + 1, 10)));
+    }
+  }
 
   if (!hasNativeSwitch) {
     document.documentElement.classList.add('no-native-switch');
@@ -445,8 +473,163 @@
     syncWebView2Checkbox();
   }
 
-  /* Navigation & WAI-ARIA Tablist Support */
-  function switchTab(tabId) {
+  /* Safety Popover & Contextual Queue Dock Lifecycle */
+  function updateSafetySummaryBadge() {
+    const badge = document.getElementById('safetySummaryBadge');
+    const btn = document.getElementById('btnSafetyOptions');
+    if (!badge) return;
+
+    const restoreOn = Boolean(document.getElementById('chkRestorePoint')?.checked);
+    const termOn = Boolean(document.getElementById('chkShowTerminal')?.checked);
+    const dryRun = Boolean(document.getElementById('chkDryRun')?.checked);
+
+    badge.classList.remove('is-dry-run', 'is-direct', 'is-safe');
+    if (dryRun) {
+      badge.textContent = 'DRY-RUN';
+      badge.classList.add('is-dry-run');
+      if (btn) btn.dataset.safetyState = 'dry-run';
+    } else if (!restoreOn) {
+      badge.textContent = termOn ? 'Direct · Term' : 'Direct';
+      badge.classList.add('is-direct');
+      if (btn) btn.dataset.safetyState = 'direct';
+    } else {
+      badge.textContent = termOn ? 'Safe · Term' : 'Safe';
+      badge.classList.add('is-safe');
+      if (btn) btn.dataset.safetyState = 'safe';
+    }
+  }
+
+  function initSafetyPopover() {
+    const pop = document.getElementById('safetySettingsPopover');
+    if (!pop) return;
+
+    pop.addEventListener('beforetoggle', (e) => {
+      if (e.newState === 'open') {
+        pop.removeAttribute('data-closing');
+      }
+    });
+
+    document.addEventListener('keydown', (e) => {
+      if (e.key !== 'Escape') return;
+      let isOpen = false;
+      try {
+        isOpen = pop.matches(':popover-open');
+      } catch (_) {
+        return;
+      }
+      if (!isOpen || supportsTopLayerExit()) return;
+
+      e.preventDefault();
+      pop.setAttribute('data-closing', '');
+      const animations = pop.getAnimations ? pop.getAnimations({ subtree: true }) : [];
+      const finish = () => {
+        if (!pop.hasAttribute('data-closing')) return;
+        pop.removeAttribute('data-closing');
+        try {
+          pop.hidePopover();
+        } catch (_) {}
+      };
+      if (animations.length > 0 && !respectReducedMotion()) {
+        Promise.race([
+          Promise.allSettled(animations.map((a) => a.finished)),
+          new Promise((resolve) => setTimeout(resolve, 300))
+        ]).then(finish);
+      } else {
+        finish();
+      }
+    });
+  }
+
+  function showDock(dockEl) {
+    if (!dockEl) return;
+    dockEl.removeAttribute('data-closing');
+    if (dockEl.hidden) {
+      dockEl.hidden = false;
+    }
+  }
+
+  async function hideDock(dockEl) {
+    if (!dockEl || dockEl.hidden || dockEl.hasAttribute('data-closing')) return;
+    if (!canTransitionDisplay() && !respectReducedMotion()) {
+      dockEl.setAttribute('data-closing', '');
+      const animations = dockEl.getAnimations ? dockEl.getAnimations({ subtree: true }) : [];
+      if (animations.length > 0) {
+        await Promise.race([
+          Promise.allSettled(animations.map((a) => a.finished)),
+          new Promise((resolve) => setTimeout(resolve, 350))
+        ]);
+      }
+      if (!dockEl.hasAttribute('data-closing')) return;
+      dockEl.removeAttribute('data-closing');
+    }
+    dockEl.hidden = true;
+  }
+
+  function clearSelectionQueue() {
+    selected.edge.clear();
+    selected.space.clear();
+    selected.bloat.clear();
+    selected.performance.clear();
+    selected.tweaks.clear();
+    syncWebView2Checkbox();
+    renderPerfTab();
+    renderEdgeTab();
+    renderSpaceTab();
+    renderBloatTab();
+    renderTweaksTab();
+    updateTelemetryCounters();
+  }
+
+  /* Targeted WAAPI Micro-Feedback */
+  function triggerScanPulse() {
+    if (respectReducedMotion()) return;
+    const panel = document.getElementById(activeTabId);
+    if (!panel) return;
+    const targets = panel.querySelectorAll('.hero-deck > *, .metric-cell, .domain-card, .health-chart-card, .setting-group');
+    targets.forEach((el, idx) => {
+      if (idx >= 8 || typeof el.animate !== 'function') return;
+      el.animate(
+        [
+          { opacity: 0.88 },
+          { opacity: 1 }
+        ],
+        {
+          duration: 360,
+          delay: idx * 24,
+          easing: 'cubic-bezier(0.16, 1, 0.3, 1)'
+        }
+      );
+    });
+  }
+
+  function triggerFlushPulse() {
+    if (respectReducedMotion()) return;
+    const ramCard = document.getElementById('ovRamCard');
+    const ramBar = document.getElementById('ramBarUsed');
+    const healthRam = document.getElementById('healthRamPct');
+    [ramCard, ramBar, healthRam].forEach((el) => {
+      if (!el || typeof el.animate !== 'function') return;
+      el.animate(
+        [
+          { opacity: 0.55 },
+          { opacity: 1 }
+        ],
+        {
+          duration: 420,
+          easing: 'cubic-bezier(0.16, 1, 0.3, 1)'
+        }
+      );
+    });
+  }
+
+  function setConsoleNavActive(isRunning) {
+    const dot = document.getElementById('consoleNavDot');
+    if (dot) dot.classList.toggle('is-running', Boolean(isRunning));
+  }
+
+  /* Navigation & WAI-ARIA Tablist Support with Directional View Transitions */
+  function applyTabDOM(tabId) {
+    activeTabId = tabId;
     document.querySelectorAll('.nav-tab').forEach((btn) => {
       const isActive = btn.dataset.tab === tabId;
       btn.classList.toggle('active', isActive);
@@ -458,20 +641,50 @@
     });
     const mainPane = document.getElementById('mainPane');
     if (mainPane) mainPane.scrollTop = 0;
-    if (tabId === 'tab-health') renderHealthTab();
+    if (tabId === 'tab-health') {
+      renderHealthTab();
+      applyStaggerIndices(document.querySelector('.health-charts-grid'));
+    }
     if (tabId === 'tab-perf') renderTopRamPills();
+    syncHealthStream();
   }
 
-  function switchSubTab(subId) {
-    document.querySelectorAll('.seg-btn').forEach((btn) => {
-      const isActive = btn.dataset.subtab === subId;
-      btn.classList.toggle('active', isActive);
-      btn.setAttribute('aria-selected', String(isActive));
-      btn.setAttribute('tabindex', isActive ? '0' : '-1');
-    });
-    document.querySelectorAll('.sub-view').forEach((view) => {
-      view.classList.toggle('active', view.id === subId);
-    });
+  function focusActivePanelHeading(tabId) {
+    const heading = document.getElementById(tabId)?.querySelector('h2');
+    if (!heading) return;
+    if (!heading.hasAttribute('tabindex')) heading.setAttribute('tabindex', '-1');
+    heading.focus({ preventScroll: true });
+  }
+
+  function switchTab(tabId, { focusHeading = false } = {}) {
+    if (!TAB_ORDER.includes(tabId)) return;
+    const prevIdx = TAB_ORDER.indexOf(activeTabId);
+    const nextIdx = TAB_ORDER.indexOf(tabId);
+    const direction = nextIdx >= prevIdx ? 'forward' : 'backward';
+
+    if (tabId === activeTabId) {
+      applyTabDOM(tabId);
+      if (focusHeading) focusActivePanelHeading(tabId);
+      return;
+    }
+
+    if (typeof document.startViewTransition === 'function' && !respectReducedMotion()) {
+      try {
+        const transition = document.startViewTransition({
+          update: () => applyTabDOM(tabId),
+          types: [direction]
+        });
+        if (focusHeading && transition?.finished) {
+          transition.finished.catch(() => {}).finally(() => focusActivePanelHeading(tabId));
+        }
+        return;
+      } catch (_) {
+        // Fallback when options-object form with types is unsupported
+      }
+    }
+
+    applyTabDOM(tabId);
+    if (focusHeading) focusActivePanelHeading(tabId);
   }
 
   function initTablistKeyboardNav(tablistEl, tabSelector, getTargetId, activateFn) {
@@ -502,7 +715,7 @@
       e.preventDefault();
       const targetTab = tabs[nextIdx];
       const targetId = getTargetId(targetTab);
-      if (targetId) activateFn(targetId);
+      if (targetId) activateFn(targetId, { focusHeading: false });
       targetTab.focus();
     });
   }
@@ -613,12 +826,41 @@
     }
   }
 
-  /* Admin Elevation Banner */
+  /* Admin Elevation Banner & Topbar Privilege Pill */
+  function syncAdminBadgeState(isAdmin) {
+    const adminBadge = document.getElementById('adminBadge');
+    const adminBadgeText = document.getElementById('adminBadgeText');
+    if (!adminBadge || !adminBadgeText || isAdmin === null || isAdmin === undefined) return;
+    if (isAdmin) {
+      adminBadge.className = 'privilege-pill is-admin';
+      adminBadgeText.textContent = 'Admin';
+      adminBadge.setAttribute('aria-disabled', 'true');
+      adminBadge.title = 'Running with Administrator privileges';
+    } else {
+      adminBadge.className = 'privilege-pill is-uac';
+      adminBadgeText.textContent = 'UAC Ready';
+      adminBadge.setAttribute('aria-disabled', 'false');
+      adminBadge.title = 'Click to elevate WinPurge as Administrator';
+    }
+  }
+
   function updateAdminBanner(isAdmin) {
     const banner = document.getElementById('adminElevationBanner');
-    if (!banner) return;
     if (isAdmin === null || isAdmin === undefined) return;
-    banner.hidden = Boolean(isAdmin);
+    if (banner) banner.hidden = Boolean(isAdmin);
+    syncAdminBadgeState(isAdmin);
+  }
+
+  function updateTweaksRailBadge() {
+    const badge = document.getElementById('navBadgeTweaks');
+    if (!badge || !scanData) return;
+    const tweaks = scanData.tweaks || [];
+    if (tweaks.length === 0) {
+      badge.textContent = '0/0';
+      return;
+    }
+    const appliedCount = tweaks.filter((t) => t.applied).length;
+    badge.textContent = `${appliedCount}/${tweaks.length}`;
   }
 
   /* Live Sensor & Overview Updates */
@@ -631,6 +873,7 @@
     const elCpu = document.getElementById('sideLiveCpu');
     const elGpu = document.getElementById('sideLiveGpu');
     const elRam = document.getElementById('sideLiveRam');
+    const elHealth = document.getElementById('topLiveHealth');
     if (elCpu) elCpu.textContent = `${cpuLoad}%`;
     if (elGpu) {
       if (gpuMetrics.tempC !== null) elGpu.textContent = `${Math.round(gpuMetrics.tempC)}°C`;
@@ -638,6 +881,10 @@
       else elGpu.textContent = 'WDDM';
     }
     if (elRam) elRam.textContent = `${ramPct}%`;
+    const liveHealth = typeof frame.overallScore === 'number'
+      ? frame.overallScore
+      : (typeof scanData?.health?.overallScore === 'number' ? scanData.health.overallScore : null);
+    if (elHealth && liveHealth !== null) elHealth.textContent = `${Math.round(liveHealth)}%`;
   }
 
   function updateTelemetryCounters() {
@@ -667,18 +914,11 @@
     document.getElementById('sysOsLabel').textContent =
       `${ctx.osName} (Build ${ctx.osBuild}) • ${ctx.boardShort}`;
 
-    const adminBadge = document.getElementById('adminBadge');
-    const adminBadgeText = document.getElementById('adminBadgeText');
-    if (sys.isAdmin) {
-      adminBadge.className = 'privilege-pill is-admin';
-      adminBadgeText.textContent = 'Admin';
-    } else {
-      adminBadge.className = 'privilege-pill is-uac';
-      adminBadgeText.textContent = 'UAC Ready';
-    }
     if (typeof sys.isAdmin === 'boolean') {
       serverIsAdmin = sys.isAdmin;
       updateAdminBanner(sys.isAdmin);
+    } else {
+      syncAdminBadgeState(sys.isAdmin);
     }
 
     // Live CPU & GPU & RAM metrics for sidebar strip and 4-column Overview strip
@@ -786,8 +1026,16 @@
     const diskTotal = Number(h.storage?.totalBytes || sys.diskTotal) || 1;
     const diskFree = Number(h.storage?.freeBytes ?? sys.diskFree) || 0;
     const diskUsed = Math.max(0, diskTotal - diskFree);
+    const diskUsedPct = Math.min(100, Math.max(0, (diskUsed / diskTotal) * 100));
     const reclaimPct = Math.min(100, (totalReclaimBytes / diskTotal) * 100);
     const usedAfterPct = Math.max(0, ((diskUsed - totalReclaimBytes) / diskTotal) * 100);
+
+    const ovDiskVal = document.getElementById('ovDiskVal');
+    const ovDiskBar = document.getElementById('ovDiskBar');
+    const ovDiskSub = document.getElementById('ovDiskSub');
+    if (ovDiskVal) ovDiskVal.textContent = `${formatBytes(diskFree)} free`;
+    if (ovDiskBar) ovDiskBar.style.setProperty('--used-pct', `${diskUsedPct.toFixed(1)}%`);
+    if (ovDiskSub) ovDiskSub.textContent = `${Math.round(diskUsedPct)}% used · ${ctx.diskShort}`;
 
     document.getElementById('totalReclaimValue').textContent = formatBytes(totalReclaimBytes);
     document.getElementById('diskBarUsed').style.setProperty('--used-pct', `${usedAfterPct.toFixed(1)}%`);
@@ -804,7 +1052,6 @@
     document.getElementById('ramSummarySub').textContent = `${procCount} procs · ${ramPct}%`;
 
     const unappliedRecPerf = (scanData.performance || []).filter((p) => p.recommended && !p.applied).length;
-    const unappliedTweaks = (scanData.tweaks || []).filter((t) => !t.applied).length;
     const healthScore = typeof sys.healthScore === 'number' ? sys.healthScore : 50;
     const overallHealthScore =
       scanData.health && typeof scanData.health.overallScore === 'number'
@@ -816,6 +1063,9 @@
     document.getElementById('healthDetailText').textContent =
       `Opt ${healthScore}% · ${unappliedRecPerf} boost${unappliedRecPerf === 1 ? '' : 's'} ready`;
     document.getElementById('navBadgeHealth').textContent = `${overallHealthScore}%`;
+    const topLiveHealth = document.getElementById('topLiveHealth');
+    if (topLiveHealth) topLiveHealth.textContent = `${overallHealthScore}%`;
+    patchOverallGauge(document.getElementById('homeHeroGauge'), overallHealthScore, { size: 'compact' });
 
     document.getElementById('overviewSelectionHint').textContent =
       `${totalSelectedItems} items queued (${formatBytes(totalReclaimBytes)})`;
@@ -864,25 +1114,64 @@
       bloatRecCount > 0 ? `Remove Slop (${bloatRecCount})` : 'Remove Slop';
     if (btnRemoveBloat) btnRemoveBloat.disabled = bloatRecCount === 0;
 
-    // Sidebar badges
-    document.getElementById('navBadgePerf').textContent =
-      unappliedRecPerf > 0 ? `${unappliedRecPerf}` : 'OK';
-    document.getElementById('navBadgeEdge').textContent = formatBytes(edgeTotalBytes);
-    document.getElementById('navBadgeSpace').textContent = formatBytes(spaceTotalBytes);
-    document.getElementById('navBadgeBloat').textContent = `${bloatInstalledCount}`;
+    // Sidebar rail badges
+    const navBadgePerf = document.getElementById('navBadgePerf');
+    if (navBadgePerf) navBadgePerf.textContent = unappliedRecPerf > 0 ? `${unappliedRecPerf}` : 'OK';
+    const navBadgeEdge = document.getElementById('navBadgeEdge');
+    if (navBadgeEdge) navBadgeEdge.textContent = formatBytes(edgeTotalBytes);
+    const navBadgeSpace = document.getElementById('navBadgeSpace');
+    if (navBadgeSpace) navBadgeSpace.textContent = formatBytes(spaceTotalBytes);
+    const navBadgeBloat = document.getElementById('navBadgeBloat');
+    if (navBadgeBloat) navBadgeBloat.textContent = `${bloatInstalledCount}`;
+    updateTweaksRailBadge();
 
-    document.getElementById('subCountApps').textContent = `${bloatInstalledCount}`;
-    document.getElementById('subCountTweaks').textContent = `${unappliedTweaks}`;
+    // Contextual Staging Queue Dock
+    const activeModules = [
+      selected.edge.size,
+      selected.space.size,
+      selected.bloat.size,
+      selected.performance.size,
+      selected.tweaks.size
+    ].filter((n) => n > 0).length;
 
-    // Bottom Action Bar
     const isDryRun = Boolean(document.getElementById('chkDryRun')?.checked);
-    document.getElementById('dockSummaryCount').textContent = `${totalSelectedItems} selected`;
-    document.getElementById('dockSummarySize').textContent = `${formatBytes(totalReclaimBytes)} to free`;
+    const dockEl = document.getElementById('batchQueueDock');
+    const summaryCountEl = document.getElementById('dockSummaryCount');
+    const summarySizeEl = document.getElementById('dockSummarySize');
+    if (summaryCountEl) {
+      summaryCountEl.textContent = totalSelectedItems > 0
+        ? `${totalSelectedItems} staged across ${activeModules} module${activeModules === 1 ? '' : 's'}`
+        : '0 selected';
+    }
+    if (summarySizeEl) {
+      summarySizeEl.textContent = totalSelectedItems > 0
+        ? `${formatBytes(totalReclaimBytes)} to reclaim`
+        : '0.00 GB to free';
+    }
 
     const btnExec = document.getElementById('btnExecuteAll');
     const btnExecText = document.getElementById('btnExecuteText');
-    btnExec.disabled = totalSelectedItems === 0;
-    btnExecText.textContent = isDryRun ? 'Simulate Selected' : 'Run Selected';
+    if (btnExec) btnExec.disabled = totalSelectedItems === 0;
+    if (btnExecText) btnExecText.textContent = isDryRun ? 'Simulate Selected' : 'Run Selected';
+
+    if (dockEl) {
+      if (totalSelectedItems > 0) {
+        const wasHidden = dockEl.hidden;
+        showDock(dockEl);
+        if (!wasHidden && lastDockCount !== totalSelectedItems && !respectReducedMotion() && typeof summaryCountEl?.animate === 'function') {
+          summaryCountEl.animate(
+            [
+              { transform: 'scale(1.06)', opacity: 0.78 },
+              { transform: 'scale(1)', opacity: 1 }
+            ],
+            { duration: 220, easing: 'cubic-bezier(0.16, 1, 0.3, 1)' }
+          );
+        }
+      } else {
+        hideDock(dockEl);
+      }
+    }
+    lastDockCount = totalSelectedItems;
   }
 
   /* Toggle Row Binding (Zero Double-Toggle) */
@@ -1029,6 +1318,7 @@
         targetSet: selected.performance
       }));
     });
+    applyStaggerIndices(container);
   }
 
   function renderEdgeTab() {
@@ -1078,6 +1368,7 @@
       bindRowToggle(row, selected.edge, comp.id);
       container.appendChild(row);
     });
+    applyStaggerIndices(container);
   }
 
   function renderSpaceTab() {
@@ -1115,6 +1406,7 @@
       bindRowToggle(row, selected.space, item.id);
       container.appendChild(row);
     });
+    applyStaggerIndices(container);
   }
 
   function getFilteredBloatItems() {
@@ -1173,6 +1465,7 @@
       bindRowToggle(row, selected.bloat, b.id);
       container.appendChild(row);
     });
+    applyStaggerIndices(container);
   }
 
   function renderTweaksTab() {
@@ -1201,6 +1494,8 @@
         targetSet: selected.tweaks
       }));
     });
+    applyStaggerIndices(container);
+    updateTweaksRailBadge();
   }
 
   /* PC Health 60s History & Interactive SVG Charts */
@@ -1301,19 +1596,22 @@
     return niceNorm * base;
   }
 
-  function patchOverallGauge(container, score) {
+  function patchOverallGauge(container, score, { size = 'default', caption } = {}) {
     if (!container) return;
     const s = Math.min(100, Math.max(0, Math.round(Number(score) || 0)));
+    const isCompact = size === 'compact';
     const r = 56;
     const circ = 2 * Math.PI * r;
     const offset = circ * (1 - s / 100);
     const tone = scoreTone(s);
     const arcClass = `gauge-arc${tone === 'ok' ? '' : ` tone-${tone}`}`;
+    const svgClass = `gauge-svg${isCompact ? ' gauge-compact' : ''}`;
+    const captionText = caption !== undefined ? caption : (isCompact ? 'HEALTH' : 'PC HEALTH');
 
     let svg = container.querySelector('.gauge-svg');
     if (!svg) {
       container.innerHTML = `
-        <svg class="gauge-svg" viewBox="0 0 148 148" role="img" aria-label="Overall PC health score ${s} percent" data-score="${s}">
+        <svg class="${svgClass}" viewBox="0 0 148 148" role="img" aria-label="Overall PC health score ${s} percent" data-score="${s}" data-size="${escapeHtml(size)}">
           <circle class="gauge-track" cx="74" cy="74" r="${r}" />
           <circle
             class="${arcClass}"
@@ -1323,15 +1621,17 @@
             stroke-dasharray="${circ.toFixed(2)}"
             stroke-dashoffset="${offset.toFixed(2)}"
           />
-          <text class="gauge-score" x="74" y="74" text-anchor="middle" dominant-baseline="central">${s}%</text>
-          <text class="gauge-caption" x="74" y="99" text-anchor="middle">PC HEALTH</text>
+          <text class="gauge-score" x="74" y="${captionText ? '70' : '74'}" text-anchor="middle" dominant-baseline="central">${s}%</text>
+          ${captionText ? `<text class="gauge-caption" x="74" y="99" text-anchor="middle">${escapeHtml(captionText)}</text>` : ''}
         </svg>
       `;
       return;
     }
 
+    svg.setAttribute('class', svgClass);
     svg.setAttribute('aria-label', `Overall PC health score ${s} percent`);
     svg.dataset.score = String(s);
+    svg.dataset.size = size;
     const arc = svg.querySelector('.gauge-arc');
     if (arc) {
       arc.setAttribute('class', arcClass);
@@ -1340,6 +1640,8 @@
     }
     const scoreText = svg.querySelector('.gauge-score');
     if (scoreText) scoreText.textContent = `${s}%`;
+    const capEl = svg.querySelector('.gauge-caption');
+    if (capEl && captionText) capEl.textContent = captionText;
   }
 
   function patchInteractiveChart(hostEl, chartId, series, {
@@ -2585,12 +2887,13 @@
         tone: unappliedPerf === 0 && unappliedTweaks === 0 ? 'ok' : 'warn',
         title: 'Adaptive Profile Optimization',
         detail: `${unappliedPerf} performance boosts & ${unappliedTweaks} privacy tweaks available.`,
-        jumpTab: unappliedPerf > 0 ? 'tab-perf' : (unappliedTweaks > 0 ? 'tab-bloat' : null),
+        jumpTab: unappliedPerf > 0 ? 'tab-perf' : (unappliedTweaks > 0 ? 'tab-tweaks' : null),
         jumpLabel: unappliedPerf > 0 ? 'Optimize' : (unappliedTweaks > 0 ? 'Review Tweaks' : `${optScore}% Optimized`)
       }
     ];
 
     patchDiagList(document.getElementById('healthDiagList'), diagItems);
+    applyStaggerIndices(document.querySelector('.health-charts-grid'));
 
     // Preserve active hover crosshair & tooltip seamlessly across 1Hz re-renders
     if (hoveredChart) {
@@ -2948,6 +3251,7 @@
       btnTopText.textContent = label;
       btnPanelText.textContent = label;
       if (btnHealthText) btnHealthText.textContent = label;
+      triggerFlushPulse();
     } catch (_) {
       btnTopText.textContent = 'Failed';
       btnPanelText.textContent = 'Failed';
@@ -2994,6 +3298,7 @@
         pruneCompletedSelections();
         renderAll();
       }
+      triggerScanPulse();
     } catch (err) {
       document.getElementById('sysOsLabel').textContent = `Scan error: ${err.message}`;
     } finally {
@@ -3033,6 +3338,7 @@
 
   function showConsoleNotice(title, msg) {
     openConsole();
+    setConsoleNavActive(false);
     document.getElementById('consoleTitle').textContent = title;
     document.getElementById('consolePulse').classList.remove('running');
     const modeTag = document.getElementById('consoleModeTag');
@@ -3061,6 +3367,7 @@
     document.getElementById('consoleProgressBar').value = 2;
     document.getElementById('consoleFreedVal').textContent = '0 MB';
     document.getElementById('consolePulse').classList.add('running');
+    setConsoleNavActive(true);
     modeTag.className = 'status-badge';
     modeTag.textContent = dryRun ? 'DRY-RUN' : 'RUNNING';
 
@@ -3091,6 +3398,7 @@
             clearInterval(activeJobTimer);
             activeJobTimer = null;
             document.getElementById('consolePulse').classList.remove('running');
+            setConsoleNavActive(false);
             const isAdmin = Boolean(
               jData.isAdmin ??
               data?.isAdmin ??
@@ -3118,6 +3426,7 @@
       }, 250);
     } catch (err) {
       document.getElementById('consolePulse').classList.remove('running');
+      setConsoleNavActive(false);
       modeTag.className = 'status-badge status-danger';
       modeTag.textContent = 'FAILED';
       appendConsoleLog({
@@ -3192,13 +3501,14 @@
     initTheme();
     syncAllStaticSwitches();
     initDialogFallbacks();
+    initSafetyPopover();
+    updateSafetySummaryBadge();
     initChartHoverDelegation();
 
     initTablistKeyboardNav(document.getElementById('mainNavTabs'), '.nav-tab', (el) => el.dataset.tab, switchTab);
-    initTablistKeyboardNav(document.getElementById('subNavTabs'), '.seg-btn', (el) => el.dataset.subtab, switchSubTab);
 
     document.querySelectorAll('.nav-tab').forEach((btn) => {
-      btn.addEventListener('click', () => switchTab(btn.dataset.tab));
+      btn.addEventListener('click', (e) => switchTab(btn.dataset.tab, { focusHeading: e.detail === 0 }));
     });
 
     document.getElementById('btnThemeToggle').addEventListener('click', () => {
@@ -3211,6 +3521,11 @@
       }
     });
 
+    document.getElementById('adminBadge')?.addEventListener('click', () => {
+      const isAdmin = Boolean(scanData?.system?.isAdmin ?? serverIsAdmin);
+      if (isAdmin) return;
+      elevateAdminNow();
+    });
     document.getElementById('btnElevateAdmin')?.addEventListener('click', elevateAdminNow);
     document.getElementById('btnUpgradeServer').addEventListener('click', triggerServerUpgrade);
 
@@ -3414,10 +3729,7 @@
       executePayload(makeEmptySets({ space: selected.space }), 'Disk Cleanup');
     });
 
-    // Apps & Privacy Tab
-    document.getElementById('subTabBtnApps').addEventListener('click', () => switchSubTab('sub-apps'));
-    document.getElementById('subTabBtnTweaks').addEventListener('click', () => switchSubTab('sub-tweaks'));
-
+    // Bloatware Apps & Privacy & System UI Tabs
     document.getElementById('bloatSearchInput').addEventListener('input', (e) => {
       bloatSearchQuery = e.target.value.trim();
       renderBloatTab();
@@ -3458,7 +3770,7 @@
         updateTelemetryCounters();
       }
       if (selected.bloat.size === 0) {
-        showConsoleNotice('Apps & Privacy', 'No removable bloatware apps selected or found.');
+        showConsoleNotice('Bloatware Apps', 'No removable bloatware apps selected or found.');
         return;
       }
       executePayload(makeEmptySets({ bloat: selected.bloat }), 'Remove Selected Apps');
@@ -3489,19 +3801,27 @@
         updateTelemetryCounters();
       }
       if (selected.tweaks.size === 0) {
-        showConsoleNotice('Privacy & UI Tweaks', 'All recommended privacy tweaks are already active.');
+        showConsoleNotice('Privacy & System UI', 'All recommended privacy tweaks are already active.');
         return;
       }
       executePayload(makeEmptySets({ tweaks: selected.tweaks }), 'Apply Privacy & UI Tweaks');
     });
 
-    // Bottom Action Bar
-    document.getElementById('chkRestorePoint').addEventListener('change', (e) => syncSwitchControl(e.target));
-    document.getElementById('chkShowTerminal').addEventListener('change', (e) => syncSwitchControl(e.target));
+    // Safety Options Popover & Contextual Queue Dock
+    document.getElementById('chkRestorePoint').addEventListener('change', (e) => {
+      syncSwitchControl(e.target);
+      updateSafetySummaryBadge();
+    });
+    document.getElementById('chkShowTerminal').addEventListener('change', (e) => {
+      syncSwitchControl(e.target);
+      updateSafetySummaryBadge();
+    });
     document.getElementById('chkDryRun').addEventListener('change', (e) => {
       syncSwitchControl(e.target);
+      updateSafetySummaryBadge();
       updateTelemetryCounters();
     });
+    document.getElementById('btnClearSelectionQueue')?.addEventListener('click', clearSelectionQueue);
     document.getElementById('btnExecuteAll').addEventListener('click', () => executePayload());
 
     checkServerCapabilities();
