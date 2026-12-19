@@ -48,6 +48,7 @@
     'tab-space'
   ];
   let activeTabId = 'tab-home';
+  let activeTransitionSeq = 0;
   let lastDockCount = 0;
 
   let activeBloatCategory = 'ALL';
@@ -499,6 +500,42 @@
     }
   }
 
+  function closeSafetyPopover(pop) {
+    if (!pop) return;
+    let isOpen = false;
+    try {
+      isOpen = pop.matches(':popover-open');
+    } catch (_) {
+      return;
+    }
+    if (!isOpen) return;
+
+    if (supportsTopLayerExit()) {
+      try {
+        pop.hidePopover();
+      } catch (_) {}
+      return;
+    }
+
+    pop.setAttribute('data-closing', '');
+    const animations = pop.getAnimations ? pop.getAnimations({ subtree: true }) : [];
+    const finish = () => {
+      if (!pop.hasAttribute('data-closing')) return;
+      pop.removeAttribute('data-closing');
+      try {
+        pop.hidePopover();
+      } catch (_) {}
+    };
+    if (animations.length > 0 && !respectReducedMotion()) {
+      Promise.race([
+        Promise.allSettled(animations.map((a) => a.finished)),
+        new Promise((resolve) => setTimeout(resolve, 300))
+      ]).then(finish);
+    } else {
+      finish();
+    }
+  }
+
   function initSafetyPopover() {
     const pop = document.getElementById('safetySettingsPopover');
     if (!pop) return;
@@ -509,8 +546,18 @@
       }
     });
 
+    const closeBtn = document.getElementById('btnCloseSafetyPopover');
+    if (closeBtn) {
+      closeBtn.addEventListener('click', (e) => {
+        if (supportsTopLayerExit()) return;
+        e.preventDefault();
+        closeSafetyPopover(pop);
+      });
+    }
+
     document.addEventListener('keydown', (e) => {
       if (e.key !== 'Escape') return;
+      if (document.querySelector('dialog[open]')) return;
       let isOpen = false;
       try {
         isOpen = pop.matches(':popover-open');
@@ -518,25 +565,8 @@
         return;
       }
       if (!isOpen || supportsTopLayerExit()) return;
-
       e.preventDefault();
-      pop.setAttribute('data-closing', '');
-      const animations = pop.getAnimations ? pop.getAnimations({ subtree: true }) : [];
-      const finish = () => {
-        if (!pop.hasAttribute('data-closing')) return;
-        pop.removeAttribute('data-closing');
-        try {
-          pop.hidePopover();
-        } catch (_) {}
-      };
-      if (animations.length > 0 && !respectReducedMotion()) {
-        Promise.race([
-          Promise.allSettled(animations.map((a) => a.finished)),
-          new Promise((resolve) => setTimeout(resolve, 300))
-        ]).then(finish);
-      } else {
-        finish();
-      }
+      closeSafetyPopover(pop);
     });
   }
 
@@ -548,8 +578,11 @@
     }
   }
 
-  async function hideDock(dockEl) {
+  async function hideDock(dockEl, onHidden = null) {
     if (!dockEl || dockEl.hidden || dockEl.hasAttribute('data-closing')) return;
+    if (dockEl.contains(document.activeElement)) {
+      focusActivePanelHeading(activeTabId);
+    }
     if (!canTransitionDisplay() && !respectReducedMotion()) {
       dockEl.setAttribute('data-closing', '');
       const animations = dockEl.getAnimations ? dockEl.getAnimations({ subtree: true }) : [];
@@ -563,9 +596,14 @@
       dockEl.removeAttribute('data-closing');
     }
     dockEl.hidden = true;
+    if (typeof onHidden === 'function') onHidden();
   }
 
   function clearSelectionQueue() {
+    const dockEl = document.getElementById('batchQueueDock');
+    if (dockEl && dockEl.contains(document.activeElement)) {
+      focusActivePanelHeading(activeTabId);
+    }
     selected.edge.clear();
     selected.space.clear();
     selected.bloat.clear();
@@ -643,7 +681,6 @@
     if (mainPane) mainPane.scrollTop = 0;
     if (tabId === 'tab-health') {
       renderHealthTab();
-      applyStaggerIndices(document.querySelector('.health-charts-grid'));
     }
     if (tabId === 'tab-perf') renderTopRamPills();
     syncHealthStream();
@@ -658,13 +695,16 @@
 
   function switchTab(tabId, { focusHeading = false } = {}) {
     if (!TAB_ORDER.includes(tabId)) return;
+    const seq = ++activeTransitionSeq;
     const prevIdx = TAB_ORDER.indexOf(activeTabId);
     const nextIdx = TAB_ORDER.indexOf(tabId);
     const direction = nextIdx >= prevIdx ? 'forward' : 'backward';
 
     if (tabId === activeTabId) {
       applyTabDOM(tabId);
-      if (focusHeading) focusActivePanelHeading(tabId);
+      if (focusHeading && seq === activeTransitionSeq && activeTabId === tabId) {
+        focusActivePanelHeading(tabId);
+      }
       return;
     }
 
@@ -675,7 +715,11 @@
           types: [direction]
         });
         if (focusHeading && transition?.finished) {
-          transition.finished.catch(() => {}).finally(() => focusActivePanelHeading(tabId));
+          transition.finished.catch(() => {}).finally(() => {
+            if (seq === activeTransitionSeq && activeTabId === tabId) {
+              focusActivePanelHeading(tabId);
+            }
+          });
         }
         return;
       } catch (_) {
@@ -684,7 +728,9 @@
     }
 
     applyTabDOM(tabId);
-    if (focusHeading) focusActivePanelHeading(tabId);
+    if (focusHeading && seq === activeTransitionSeq && activeTabId === tabId) {
+      focusActivePanelHeading(tabId);
+    }
   }
 
   function initTablistKeyboardNav(tablistEl, tabSelector, getTargetId, activateFn) {
@@ -1138,24 +1184,24 @@
     const dockEl = document.getElementById('batchQueueDock');
     const summaryCountEl = document.getElementById('dockSummaryCount');
     const summarySizeEl = document.getElementById('dockSummarySize');
-    if (summaryCountEl) {
-      summaryCountEl.textContent = totalSelectedItems > 0
-        ? `${totalSelectedItems} staged across ${activeModules} module${activeModules === 1 ? '' : 's'}`
-        : '0 selected';
-    }
-    if (summarySizeEl) {
-      summarySizeEl.textContent = totalSelectedItems > 0
-        ? `${formatBytes(totalReclaimBytes)} to reclaim`
-        : '0.00 GB to free';
-    }
+    const resetDockSummary = () => {
+      if (summaryCountEl) summaryCountEl.textContent = '0 selected';
+      if (summarySizeEl) summarySizeEl.textContent = '0.00 GB to free';
+    };
 
     const btnExec = document.getElementById('btnExecuteAll');
     const btnExecText = document.getElementById('btnExecuteText');
     if (btnExec) btnExec.disabled = totalSelectedItems === 0;
     if (btnExecText) btnExecText.textContent = isDryRun ? 'Simulate Selected' : 'Run Selected';
 
-    if (dockEl) {
-      if (totalSelectedItems > 0) {
+    if (totalSelectedItems > 0) {
+      if (summaryCountEl) {
+        summaryCountEl.textContent = `${totalSelectedItems} staged across ${activeModules} module${activeModules === 1 ? '' : 's'}`;
+      }
+      if (summarySizeEl) {
+        summarySizeEl.textContent = `${formatBytes(totalReclaimBytes)} to reclaim`;
+      }
+      if (dockEl) {
         const wasHidden = dockEl.hidden;
         showDock(dockEl);
         if (!wasHidden && lastDockCount !== totalSelectedItems && !respectReducedMotion() && typeof summaryCountEl?.animate === 'function') {
@@ -1167,9 +1213,15 @@
             { duration: 220, easing: 'cubic-bezier(0.16, 1, 0.3, 1)' }
           );
         }
-      } else {
-        hideDock(dockEl);
       }
+    } else if (dockEl) {
+      if (dockEl.hidden) {
+        resetDockSummary();
+      } else {
+        hideDock(dockEl, resetDockSummary);
+      }
+    } else {
+      resetDockSummary();
     }
     lastDockCount = totalSelectedItems;
   }
@@ -1495,7 +1547,6 @@
       }));
     });
     applyStaggerIndices(container);
-    updateTweaksRailBadge();
   }
 
   /* PC Health 60s History & Interactive SVG Charts */
@@ -3522,8 +3573,7 @@
     });
 
     document.getElementById('adminBadge')?.addEventListener('click', () => {
-      const isAdmin = Boolean(scanData?.system?.isAdmin ?? serverIsAdmin);
-      if (isAdmin) return;
+      if ((scanData?.system?.isAdmin ?? serverIsAdmin) !== false) return;
       elevateAdminNow();
     });
     document.getElementById('btnElevateAdmin')?.addEventListener('click', elevateAdminNow);
@@ -3532,7 +3582,7 @@
     document.getElementById('btnFlushRamTop').addEventListener('click', flushRamNow);
     document.getElementById('btnFlushRamPanel').addEventListener('click', flushRamNow);
     document.getElementById('btnFlushRamHealth').addEventListener('click', flushRamNow);
-    document.getElementById('btnOpenHealthFromOverview').addEventListener('click', () => switchTab('tab-health'));
+    document.getElementById('btnOpenHealthFromOverview').addEventListener('click', (e) => switchTab('tab-health', { focusHeading: e.detail === 0 }));
     document.getElementById('btnRefreshHealth').addEventListener('click', () => loadSystemScan(true));
     document.getElementById('chkHealthLive').addEventListener('change', (e) => {
       syncSwitchControl(e.target);
@@ -3544,7 +3594,7 @@
     document.getElementById('healthDiagList').addEventListener('click', (e) => {
       const btn = e.target.closest('[data-jump-tab]');
       if (btn && btn.dataset.jumpTab) {
-        switchTab(btn.dataset.jumpTab);
+        switchTab(btn.dataset.jumpTab, { focusHeading: e.detail === 0 });
       }
     });
     document.getElementById('btnRescan').addEventListener('click', () => loadSystemScan(true));
@@ -3655,10 +3705,10 @@
       executePayload(makeEmptySets({ bloat: bloatIds }), 'Remove Windows Slop');
     });
 
-    document.getElementById('btnCustomizePerf').addEventListener('click', () => switchTab('tab-perf'));
-    document.getElementById('btnCustomizeSpace').addEventListener('click', () => switchTab('tab-space'));
-    document.getElementById('btnCustomizeEdge').addEventListener('click', () => switchTab('tab-edge'));
-    document.getElementById('btnCustomizeBloat').addEventListener('click', () => switchTab('tab-bloat'));
+    document.getElementById('btnCustomizePerf').addEventListener('click', (e) => switchTab('tab-perf', { focusHeading: e.detail === 0 }));
+    document.getElementById('btnCustomizeSpace').addEventListener('click', (e) => switchTab('tab-space', { focusHeading: e.detail === 0 }));
+    document.getElementById('btnCustomizeEdge').addEventListener('click', (e) => switchTab('tab-edge', { focusHeading: e.detail === 0 }));
+    document.getElementById('btnCustomizeBloat').addEventListener('click', (e) => switchTab('tab-bloat', { focusHeading: e.detail === 0 }));
 
     // Performance Filters & Apply
     document.querySelectorAll('#perfCategoryPills .filter-pill').forEach((btn) => {

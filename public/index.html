@@ -112,10 +112,10 @@
     </header>
 
     <!-- Native Top-Layer Execution Safety Popover -->
-    <div id="safetySettingsPopover" popover class="safety-popover" aria-label="Execution Safety Options">
+    <div id="safetySettingsPopover" popover role="dialog" class="safety-popover" aria-labelledby="safetyPopoverTitle">
       <div class="safety-popover-head">
-        <span class="safety-popover-title">Execution Safety Options</span>
-        <button type="button" class="btn btn-ghost btn-xs" popovertarget="safetySettingsPopover" popovertargetaction="hide">Done</button>
+        <span class="safety-popover-title" id="safetyPopoverTitle">Execution Safety Options</span>
+        <button type="button" class="btn btn-ghost btn-xs" id="btnCloseSafetyPopover" popovertarget="safetySettingsPopover" popovertargetaction="hide">Done</button>
       </div>
       <div class="safety-option-list">
         <label class="safety-option-row" title="Create a Windows System Restore Point before modifying settings">
@@ -147,8 +147,8 @@
     <!-- Categorized Left Navigation Rail -->
     <aside class="sidebar rail-sidebar" id="railSidebar">
       <nav class="sidebar-nav" id="mainNavTabs" role="tablist" aria-orientation="vertical" aria-label="Sections">
-        <div class="nav-group" role="group" aria-labelledby="navGroupMonitor">
-          <div class="nav-group-label" id="navGroupMonitor">Monitor</div>
+        <div class="nav-group" role="presentation">
+          <div class="nav-group-label" id="navGroupMonitor" aria-hidden="true">Monitor</div>
 
           <button class="nav-tab active" id="navTabHome" data-tab="tab-home" type="button" role="tab" aria-selected="true" aria-controls="tab-home" tabindex="0">
             <span class="nav-tab-label">
@@ -173,8 +173,8 @@
           </button>
         </div>
 
-        <div class="nav-group" role="group" aria-labelledby="navGroupOptimize">
-          <div class="nav-group-label" id="navGroupOptimize">Optimize &amp; Tune</div>
+        <div class="nav-group" role="presentation">
+          <div class="nav-group-label" id="navGroupOptimize" aria-hidden="true">Optimize &amp; Tune</div>
 
           <button class="nav-tab" id="navTabPerf" data-tab="tab-perf" type="button" role="tab" aria-selected="false" aria-controls="tab-perf" tabindex="-1">
             <span class="nav-tab-label">
@@ -206,8 +206,8 @@
           </button>
         </div>
 
-        <div class="nav-group" role="group" aria-labelledby="navGroupClean">
-          <div class="nav-group-label" id="navGroupClean">Clean &amp; Remove</div>
+        <div class="nav-group" role="presentation">
+          <div class="nav-group-label" id="navGroupClean" aria-hidden="true">Clean &amp; Remove</div>
 
           <button class="nav-tab" id="navTabBloat" data-tab="tab-bloat" type="button" role="tab" aria-selected="false" aria-controls="tab-bloat" tabindex="-1">
             <span class="nav-tab-label">
