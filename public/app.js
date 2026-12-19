@@ -183,6 +183,10 @@
   function applyTheme(theme) {
     const resolved = theme === 'light' ? 'light' : 'dark';
     document.documentElement.dataset.theme = resolved;
+    const colorSchemeMeta = document.querySelector('meta[name="color-scheme"]');
+    if (colorSchemeMeta) {
+      colorSchemeMeta.content = resolved;
+    }
     try {
       localStorage.setItem('winpurge-theme', resolved);
     } catch (_) {}
@@ -258,10 +262,41 @@
       .trim() || 'Graphics';
   }
 
-  function shortDiskName(raw) {
+  function formatCompactDisk(raw) {
     const text = String(raw || '').trim();
     if (!text) return 'System Drive';
-    return text.replace(/\s*\([^)]*\)\s*$/, '').trim() || 'System Drive';
+    return text
+      .replace(/\s*\([^)]*\)\s*$/i, '')
+      .replace(/\s*\((?:NVMe|SATA|SSD|HDD|M\.2)\)/gi, '')
+      .replace(/\bNVMe\s+M\.2(?:\s+\d{4})?\b/gi, '')
+      .replace(/\bM\.2(?:\s+\d{4})?\b/gi, '')
+      .replace(/\bPCIe\s+Gen\s*\d(?:\.\d)?\s*(?:x\d)?\b/gi, '')
+      .replace(/\bSSD\s+(?=\d+(?:\.\d+)?\s*(?:GB|TB)\b)/gi, '')
+      .replace(/\s{2,}/g, ' ')
+      .trim() || 'System Drive';
+  }
+
+  function shortDiskName(raw) {
+    return formatCompactDisk(raw);
+  }
+
+  function shortNicName(raw) {
+    const text = String(raw || '').trim();
+    if (!text) return 'Network';
+    return text
+      .replace(/\(R\)|\(TM\)/gi, '')
+      .replace(/\bEthernet Connection\s*(?:\(\d+\)\s*)?/i, '')
+      .replace(/\bGigabit Network Connection\b/i, 'GbE')
+      .replace(/\bGigabit Ethernet Controller\b/i, 'GbE')
+      .replace(/\bNetwork Connection\b/i, '')
+      .replace(/\bPCIe\s+(?:GbE\s+)?Family Controller\b/i, 'GbE')
+      .replace(/\b2\.5GbE\s+Family Controller\b/i, '2.5GbE')
+      .replace(/\bFamily Controller\b/i, '')
+      .replace(/\bWireless(?:-AC|-AX)?\s+Network Adapter\b/i, '')
+      .replace(/\s+\d+MHz\b/i, '')
+      .replace(/\s+#\d+$/i, '')
+      .replace(/\s{2,}/g, ' ')
+      .trim() || 'Network';
   }
 
   function shortBoardName(raw) {
@@ -300,7 +335,7 @@
 
     const cpuShort = hw.cpu?.shortName ? hw.cpu.shortName : shortCpuName(cpuRaw);
     const gpuShort = hw.gpu?.shortName ? hw.gpu.shortName : shortGpuName(gpuRaw);
-    const diskShort = shortDiskName(diskRaw);
+    const diskShort = formatCompactDisk(diskRaw);
     const boardShort = shortBoardName(boardRaw);
 
     return {
@@ -309,6 +344,7 @@
       h,
       cpuShort,
       gpuShort,
+      diskRaw,
       diskShort,
       boardShort,
       ramTotalMB,
@@ -569,10 +605,9 @@
     const perfNote = document.getElementById('perfProfileNote');
     if (perfNote) {
       const recCount = (scanData.performance || []).filter((p) => p.recommended).length;
-      const formNote = ctx.hw.formFactor ? ` (${ctx.hw.formFactor})` : '';
       perfNote.hidden = false;
       perfNote.innerHTML = `
-        <span>Profile: <strong>${escapeHtml(profileTitle)}${escapeHtml(formNote)}</strong> — ${escapeHtml(profileTagline)}</span>
+        <span>Profile: <strong>${escapeHtml(profileTitle)}</strong> — ${escapeHtml(profileTagline)}</span>
         <span class="tag-badge">${recCount} recommended</span>
       `;
     }
@@ -613,8 +648,20 @@
 
     document.getElementById('hwCpuShort').textContent = ctx.cpuShort;
     document.getElementById('hwGpuShort').textContent = ctx.gpuShort;
-    document.getElementById('hwRamShort').textContent = ctx.ramLabel;
-    document.getElementById('hwDiskShort').textContent = ctx.diskShort;
+    const hwRamEl = document.getElementById('hwRamShort');
+    if (hwRamEl) {
+      const compactRam = ctx.ramLabel.length > 18
+        ? ctx.ramLabel.replace(/\s*\([^)]*\)/g, '').trim()
+        : ctx.ramLabel;
+      hwRamEl.textContent = compactRam;
+      hwRamEl.title = ctx.ramLabel;
+    }
+    const hwDiskEl = document.getElementById('hwDiskShort');
+    if (hwDiskEl) {
+      const compactDisk = formatCompactDisk(ctx.diskRaw);
+      hwDiskEl.textContent = compactDisk;
+      hwDiskEl.title = ctx.diskRaw || compactDisk;
+    }
     document.getElementById('hwBoardShort').textContent = ctx.boardShort;
 
     document.getElementById('sysOsLabel').textContent =
@@ -754,7 +801,7 @@
       : '-- / -- GB';
     document.getElementById('ramBarUsed').style.setProperty('--ram-pct', `${Math.max(4, ramPct).toFixed(1)}%`);
     const procCount = h.cpu?.processCount || sys.processCount || '--';
-    document.getElementById('ramSummarySub').textContent = `${procCount} processes · ${ramPct}% used`;
+    document.getElementById('ramSummarySub').textContent = `${procCount} procs · ${ramPct}%`;
 
     const unappliedRecPerf = (scanData.performance || []).filter((p) => p.recommended && !p.applied).length;
     const unappliedTweaks = (scanData.tweaks || []).filter((t) => !t.applied).length;
@@ -764,10 +811,10 @@
         ? scanData.health.overallScore
         : healthScore;
 
-    document.getElementById('healthScoreText').textContent = `${healthScore}%`;
-    document.getElementById('healthBarScore').style.setProperty('--health-pct', `${Math.min(100, Math.max(0, healthScore))}%`);
+    document.getElementById('healthScoreText').textContent = `${overallHealthScore}%`;
+    document.getElementById('healthBarScore').style.setProperty('--health-pct', `${Math.min(100, Math.max(0, overallHealthScore))}%`);
     document.getElementById('healthDetailText').textContent =
-      `${unappliedRecPerf} boosts ready · ${h.os?.powerPlan || sys.powerPlan || 'Balanced'}`;
+      `Opt ${healthScore}% · ${unappliedRecPerf} boost${unappliedRecPerf === 1 ? '' : 's'} ready`;
     document.getElementById('navBadgeHealth').textContent = `${overallHealthScore}%`;
 
     document.getElementById('overviewSelectionHint').textContent =
@@ -775,7 +822,7 @@
 
     document.getElementById('homePerfSub').textContent =
       unappliedRecPerf > 0
-        ? `Applies ${unappliedRecPerf} profile-matched optimizations for ${ctx.cpuShort}, ${ctx.gpuShort}, ${ctx.ramLabel}, ${ctx.diskShort}, and ${ctx.netAdapter}.`
+        ? `Applies ${unappliedRecPerf} profile-matched optimizations for ${ctx.cpuShort}, ${ctx.gpuShort}, ${ctx.ramLabel}, ${formatCompactDisk(ctx.diskRaw)}, and ${shortNicName(ctx.netAdapter)}.`
         : 'All recommended hardware & efficiency settings for this profile are active.';
 
     const includeWebView2 = Boolean(document.getElementById('chkHomeIncludeWebView2')?.checked);
@@ -868,7 +915,7 @@
     });
 
     row.addEventListener('click', (e) => {
-      if (e.target.closest('input, label, button, summary, a')) return;
+      if (e.target.closest('input, label, button, summary, a, .setting-why-note')) return;
       chk.checked = !chk.checked;
       applyState(chk.checked);
     });
@@ -887,6 +934,66 @@
       pill.innerHTML = `${escapeHtml(proc.name)} <strong>${escapeHtml(proc.mb)} MB</strong>`;
       pillsContainer.appendChild(pill);
     });
+  }
+
+  function buildWhySettingRow({ item, prefix, isChecked, statusBadge, noteBadge = '', reasonsMap, targetSet }) {
+    const safeItemId = String(item.id || 'item').replace(/[^a-zA-Z0-9_-]/g, '-');
+    const whyId = `${prefix}-why-${safeItemId}`;
+    const desc = String(item.description || '').trim();
+    const reason = String(item.reason || reasonsMap[item.id] || '').trim();
+    const isRecommended = prefix === 'perf' ? Boolean(item.recommended) : item.recommended !== false;
+
+    let primaryMarkup = '';
+    let whyBtnMarkup = '';
+    let whyNoteMarkup = '';
+
+    if (isRecommended) {
+      const primaryText = desc || reason;
+      primaryMarkup = `<p class="setting-desc">${escapeHtml(primaryText)}</p>`;
+      if (reason && reason !== primaryText) {
+        whyBtnMarkup = `<button type="button" class="setting-why-btn" aria-expanded="false" aria-controls="${whyId}">Why</button>`;
+        whyNoteMarkup = `<p class="setting-why-note" id="${whyId}" hidden>${escapeHtml(reason)}</p>`;
+      }
+    } else {
+      const primaryText = reason || desc;
+      primaryMarkup = `<p class="setting-reason-inline">${escapeHtml(primaryText)}</p>`;
+      if (desc && desc !== primaryText) {
+        whyBtnMarkup = `<button type="button" class="setting-why-btn" aria-expanded="false" aria-controls="${whyId}">Details</button>`;
+        whyNoteMarkup = `<p class="setting-why-note" id="${whyId}" hidden>${escapeHtml(desc)}</p>`;
+      }
+    }
+
+    const row = document.createElement('div');
+    row.className = 'setting-row';
+    row.innerHTML = `
+      <div class="setting-info">
+        <div class="setting-title-row">
+          <span class="setting-title">${escapeHtml(item.name)}</span>
+          ${statusBadge}
+          ${noteBadge}
+          ${whyBtnMarkup}
+        </div>
+        ${primaryMarkup}
+        ${whyNoteMarkup}
+      </div>
+      <div class="setting-controls">
+        <input type="checkbox" switch ${isChecked ? 'checked' : ''} aria-label="Toggle ${escapeHtml(item.name)}" />
+      </div>
+    `;
+
+    const whyBtn = row.querySelector('.setting-why-btn');
+    const whyNote = row.querySelector('.setting-why-note');
+    if (whyBtn && whyNote) {
+      whyBtn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        const nextExpanded = whyBtn.getAttribute('aria-expanded') !== 'true';
+        whyBtn.setAttribute('aria-expanded', String(nextExpanded));
+        whyNote.hidden = !nextExpanded;
+      });
+    }
+
+    bindRowToggle(row, targetSet, item.id);
+    return row;
   }
 
   function renderPerfTab() {
@@ -911,30 +1018,16 @@
       const noteBadge = !p.recommended
         ? '<span class="tag-badge tag-warn">Optional</span>'
         : '';
-      const reason = p.reason || reasonsMap[p.id] || '';
-      const reasonMarkup = reason
-        ? `<p class="setting-reason">${escapeHtml(reason)}</p>`
-        : '';
 
-      const row = document.createElement('div');
-      row.className = 'setting-row';
-      row.innerHTML = `
-        <div class="setting-info">
-          <div class="setting-title-row">
-            <span class="setting-title">${escapeHtml(p.name)}</span>
-            ${statusBadge}
-            ${noteBadge}
-          </div>
-          <p class="setting-desc">${escapeHtml(p.description)}</p>
-          ${reasonMarkup}
-        </div>
-        <div class="setting-controls">
-          <input type="checkbox" switch ${isChecked ? 'checked' : ''} aria-label="Toggle ${escapeHtml(p.name)}" />
-        </div>
-      `;
-
-      bindRowToggle(row, selected.performance, p.id);
-      container.appendChild(row);
+      container.appendChild(buildWhySettingRow({
+        item: p,
+        prefix: 'perf',
+        isChecked,
+        statusBadge,
+        noteBadge,
+        reasonsMap,
+        targetSet: selected.performance
+      }));
     });
   }
 
@@ -1094,29 +1187,19 @@
       const statusBadge = t.applied
         ? '<span class="tag-badge tag-ok">Applied</span>'
         : '<span class="tag-badge">Default</span>';
-      const reason = t.reason || reasonsMap[t.id] || '';
-      const reasonMarkup = reason
-        ? `<p class="setting-reason">${escapeHtml(reason)}</p>`
+      const noteBadge = t.recommended === false
+        ? '<span class="tag-badge tag-warn">Optional</span>'
         : '';
 
-      const row = document.createElement('div');
-      row.className = 'setting-row';
-      row.innerHTML = `
-        <div class="setting-info">
-          <div class="setting-title-row">
-            <span class="setting-title">${escapeHtml(t.name)}</span>
-            ${statusBadge}
-          </div>
-          <p class="setting-desc">${escapeHtml(t.description)}</p>
-          ${reasonMarkup}
-        </div>
-        <div class="setting-controls">
-          <input type="checkbox" switch ${isChecked ? 'checked' : ''} aria-label="Toggle ${escapeHtml(t.name)}" />
-        </div>
-      `;
-
-      bindRowToggle(row, selected.tweaks, t.id);
-      container.appendChild(row);
+      container.appendChild(buildWhySettingRow({
+        item: t,
+        prefix: 'tweak',
+        isChecked,
+        statusBadge,
+        noteBadge,
+        reasonsMap,
+        targetSet: selected.tweaks
+      }));
     });
   }
 
@@ -1261,7 +1344,7 @@
 
   function patchInteractiveChart(hostEl, chartId, series, {
     maxVal = 100,
-    toneColor = 'var(--accent)',
+    toneColor = 'var(--accent-text)',
     secondarySeries = null,
     secondaryColor = 'var(--warning)',
     primaryLabel = 'Value',
@@ -1285,12 +1368,20 @@
     const h = yBot - yTop;
     const yMid = (yTop + yBot) / 2;
     const cap = Math.max(0.01, Number(maxVal) || 100);
+    const safeId = String(chartId || 'chart').replace(/[^a-zA-Z0-9_-]/g, '') || 'chart';
+    const gradId = `chartGrad-${safeId}`;
 
     let wrap = hostEl.querySelector(`.chart-canvas-wrap[data-chart-id="${CSS.escape(chartId)}"]`);
     if (!wrap) {
       hostEl.innerHTML = `
         <div class="chart-canvas-wrap" data-chart-id="${escapeHtml(chartId)}">
           <svg class="chart-svg" viewBox="0 0 ${W} ${H}" role="img" aria-label="${escapeHtml(ariaLabel)}">
+            <defs>
+              <linearGradient id="${gradId}" x1="0" y1="0" x2="0" y2="1">
+                <stop offset="0%" stop-color="${escapeHtml(toneColor)}" stop-opacity="0.32" />
+                <stop offset="100%" stop-color="${escapeHtml(toneColor)}" stop-opacity="0.02" />
+              </linearGradient>
+            </defs>
             <text class="chart-axis-label" data-axis="top" x="${x0 - 5}" y="${yTop + 3}" text-anchor="end"></text>
             <text class="chart-axis-label" data-axis="mid" x="${x0 - 5}" y="${yMid + 3}" text-anchor="end"></text>
             <text class="chart-axis-label" data-axis="bot" x="${x0 - 5}" y="${yBot + 3}" text-anchor="end"></text>
@@ -1298,7 +1389,7 @@
             <line x1="${x0}" y1="${yMid}" x2="${x1}" y2="${yMid}" class="spark-grid-line" />
             <line x1="${x0}" y1="${yBot}" x2="${x1}" y2="${yBot}" class="spark-grid-line" />
             <text class="chart-empty-label" x="${(x0 + x1) / 2}" y="${yMid + 3}" text-anchor="middle" hidden></text>
-            <polygon class="spark-area" fill="${toneColor}" points="" hidden />
+            <polygon class="spark-area" fill="url(#${gradId})" points="" hidden />
             <polyline class="spark-line-secondary" stroke="${secondaryColor}" points="" hidden />
             <polyline class="spark-line" stroke="${toneColor}" points="" hidden />
             <circle class="spark-last-dot" cx="0" cy="0" r="2.7" fill="${toneColor}" hidden />
@@ -1321,6 +1412,7 @@
     const axisMid = svg.querySelector('[data-axis="mid"]');
     const axisBot = svg.querySelector('[data-axis="bot"]');
     const emptyLabel = svg.querySelector('.chart-empty-label');
+    const gradStops = svg.querySelectorAll(`#${gradId} stop`);
     const areaEl = svg.querySelector('.spark-area');
     const secLineEl = svg.querySelector('.spark-line-secondary');
     const lineEl = svg.querySelector('.spark-line');
@@ -1331,6 +1423,9 @@
     const footerRightEl = hostEl.querySelector('.chart-stats-right');
 
     svg.setAttribute('aria-label', ariaLabel);
+    gradStops.forEach((stop) => {
+      stop.setAttribute('stop-color', toneColor);
+    });
     if (axisTop) axisTop.textContent = formatAxis(cap);
     if (axisMid) axisMid.textContent = formatAxis(cap / 2);
     if (axisBot) axisBot.textContent = formatAxis(0);
@@ -1381,7 +1476,7 @@
 
       if (emptyLabel) emptyLabel.setAttribute('hidden', '');
       if (areaEl) {
-        areaEl.setAttribute('fill', toneColor);
+        areaEl.setAttribute('fill', `url(#${gradId})`);
         areaEl.setAttribute('points', areaPts);
         areaEl.removeAttribute('hidden');
       }
@@ -1548,10 +1643,10 @@
       { key: 'cleanliness', label: 'Clean' },
       { key: 'privacy', label: 'Privacy' }
     ];
-    const cx = 130;
-    const cy = 115;
-    const maxR = 72;
-    const labelR = 92;
+    const cx = 160;
+    const cy = 122;
+    const maxR = 68;
+    const labelR = 88;
 
     if (!container.querySelector('.radar-svg')) {
       const ringMarkup = [0.33, 0.66, 1].map((scale) => {
@@ -1585,7 +1680,7 @@
         .join('');
 
       container.innerHTML = `
-        <svg class="radar-svg" viewBox="0 0 260 230" role="img" aria-label="6-pillar PC health balance radar">
+        <svg class="radar-svg" viewBox="0 0 320 244" role="img" aria-label="6-pillar PC health balance radar">
           ${ringMarkup}
           ${spokesMarkup}
           <polygon class="radar-shape" points="" />
@@ -1766,6 +1861,15 @@
     }
   }
 
+  function computeCoreGridCols(count) {
+    const n = Math.max(1, Math.round(Number(count) || 1));
+    if (n <= 8) return n;
+    if (n <= 12) return 6;
+    if (n <= 16) return 8;
+    if (n <= 24) return 12;
+    return 16;
+  }
+
   function renderPerCoreMatrix(perCorePct) {
     const coresEl = document.getElementById('healthCpuCores');
     if (!coresEl) return;
@@ -1777,6 +1881,7 @@
 
     coresEl.hidden = false;
     coresEl.classList.toggle('is-dense', perCorePct.length > 16);
+    coresEl.style.setProperty('--core-cols', String(computeCoreGridCols(perCorePct.length)));
 
     if (coresEl.children.length === perCorePct.length) {
       for (let i = 0; i < perCorePct.length; i++) {
@@ -2044,7 +2149,7 @@
 
     patchInteractiveChart(chartSlot, 'ram', series, {
       maxVal: 100,
-      toneColor: 'var(--accent)',
+      toneColor: 'var(--accent-text)',
       primaryLabel: 'RAM',
       formatValue: (v) => `${Math.round(v)}%`,
       formatAxis: (v) => `${Math.round(v)}%`,
@@ -2133,7 +2238,7 @@
     const optScore = typeof sys.healthScore === 'number' ? sys.healthScore : overall;
 
     document.getElementById('healthSubtitle').textContent =
-      `${ctx.cpuShort} • ${ctx.gpuShort} • ${ctx.ramLabel} • ${ctx.diskShort}`;
+      `${ctx.cpuShort} • ${ctx.gpuShort} • ${ctx.ramLabel} • ${formatCompactDisk(ctx.diskRaw)}`;
 
     patchOverallGauge(document.getElementById('healthOverallGauge'), overall);
     const statusEl = document.getElementById('healthOverallStatus');
@@ -2196,7 +2301,7 @@
 
     patchInteractiveChart(document.getElementById('healthCpuChart'), 'cpu', healthHistory.cpu, {
       maxVal: 100,
-      toneColor: 'var(--accent)',
+      toneColor: 'var(--accent-text)',
       primaryLabel: 'CPU',
       formatValue: (v) => `${Math.round(v)}%`,
       formatAxis: (v) => `${Math.round(v)}%`,
@@ -2239,9 +2344,9 @@
 
     patchInteractiveChart(document.getElementById('healthGpuChart'), 'gpu', gpuPrimarySeries, {
       maxVal: 100,
-      toneColor: useTempPrimary ? toneColorVar(gpuTone) : 'var(--accent)',
+      toneColor: useTempPrimary ? toneColorVar(gpuTone) : 'var(--accent-text)',
       secondarySeries: gpuSecSeries,
-      secondaryColor: 'var(--accent)',
+      secondaryColor: 'var(--accent-text)',
       primaryLabel: useTempPrimary ? 'Temp' : 'Load',
       secondaryLabel: useTempPrimary ? 'Load' : '',
       formatValue: (v) => useTempPrimary ? `${v.toFixed(1)}°C` : `${Math.round(v)}%`,
@@ -2329,7 +2434,7 @@
       : 0;
     patchInteractiveChart(document.getElementById('healthDiskChart'), 'disk', healthHistory.diskRead, {
       maxVal: diskMaxVal,
-      toneColor: 'var(--accent)',
+      toneColor: 'var(--accent-text)',
       secondarySeries: healthHistory.diskWrite,
       secondaryColor: 'var(--warning)',
       primaryLabel: 'Read',
@@ -2344,7 +2449,7 @@
       footerRight: 'Solid: Read · Dashed: Write'
     });
     patchMetaGrid(document.getElementById('healthDiskMeta'), [
-      ['OS Drive', ctx.diskShort],
+      ['OS Drive', formatCompactDisk(ctx.diskRaw)],
       ['Disk Active', `${st.activePct ?? 0}%`],
       ['Throughput', `R ${formatRateMBps(st.readMBps)} / W ${formatRateMBps(st.writeMBps)}`],
       ['Reclaimable', formatBytes(stJunk)]
@@ -2368,7 +2473,7 @@
       : 0;
     patchInteractiveChart(document.getElementById('healthNetChart'), 'net', healthHistory.netRx, {
       maxVal: netMaxVal,
-      toneColor: 'var(--accent)',
+      toneColor: 'var(--accent-text)',
       secondarySeries: healthHistory.netTx,
       secondaryColor: 'var(--warning)',
       primaryLabel: 'Down',
@@ -2387,7 +2492,7 @@
       footerRight: 'Solid: Down (Rx) · Dashed: Up (Tx)'
     });
     patchMetaGrid(document.getElementById('healthNetMeta'), [
-      ['Adapter', ctx.netAdapter],
+      ['Adapter', shortNicName(ctx.netAdapter)],
       ['Link', `${netConnType} (${netLinkSpeed})`],
       ['Download', formatRateKBps(rxKBps)],
       ['Upload', formatRateKBps(txKBps)]
@@ -3099,6 +3204,11 @@
     document.getElementById('btnThemeToggle').addEventListener('click', () => {
       const next = document.documentElement.dataset.theme === 'light' ? 'dark' : 'light';
       applyTheme(next);
+    });
+    window.addEventListener('storage', (e) => {
+      if (e.key === 'winpurge-theme') {
+        applyTheme(e.newValue === 'light' ? 'light' : 'dark');
+      }
     });
 
     document.getElementById('btnElevateAdmin')?.addEventListener('click', elevateAdminNow);
