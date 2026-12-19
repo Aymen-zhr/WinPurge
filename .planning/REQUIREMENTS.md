@@ -1,27 +1,39 @@
-# Requirements — WinPurge Crimson Blood Cockpit UI Redesign
+# Requirements — WinPurge V2 Complete Re-Organized Animated Crimson & Obsidian UI
 
-## R1: Theme, Color System & Logo Identity
-- **R1.1**: Pitch-black void primary canvas (`#000000`), `#050507` sidebar rail, `#0a0a0d` surface cards, `#181316` subtle pill/track surface, `#030304` log/chart ground.
-- **R1.2**: Crimson-blood accent hierarchy (`#c8102e` primary fill / `#dc143c` hover / `#ff4d63` accent text/charts / `#e11d48` non-text glow), dark mode default with no FOUC via inline `<head>` theme sync + `<meta name="color-scheme">` + CSS `light-dark()`.
-- **R1.3**: High-contrast Alabaster & Deep Crimson (`#9f1239`) Light mode preserved behind `#btnThemeToggle`.
-- **R1.4**: WCAG 2.1 AA contrast compliance verified across both themes: >= 4.5:1 normal text, >= 3.0:1 interactive borders/focus rings/scrollbar thumbs (`scrollbar-width: auto` or accessible thumb), >= 3.0:1 large text & SVG data strokes.
-- **R1.5**: Generate matching Crimson Blood & Obsidian emblem to `public/logo.png`, `public/favicon.ico`, `WinPurge.ico`, and recompile `WinPurge.exe`.
+## R1: Complete Information Architecture Reorganization ("Everything in Its Place")
+- **R1.1 Top Command Bar (`header.command-topbar`)**:
+  - Consolidate branding (`/logo.png`, `WinPurge`), Admin Elevation pill (`#adminBadge` clickable when non-admin), live 1Hz mini-telemetry ticker (`CPU`, `GPU`, `RAM`, `Health`), and global app utilities (`Rescan`, `Execution Log`, `Execution Options` `[popover]`, `Theme Toggle`) into a unified 52px command bar.
+  - Move `Restore Point`, `Live Terminal`, and `Dry-Run` switches out of the permanent footer bar into `#safetySettingsPopover` triggered cleanly from the Command Bar with a live safety status badge (`Safe` / `Dry-Run` / `Direct`).
+- **R1.2 Categorized Navigation Rail (`aside.rail-sidebar`)**:
+  - Separate navigation into 3 clean domain groups with subtle category micro-headers:
+    - **Overview & Telemetry**: `Command Center` (`#tab-home`), `Live Telemetry` (`#tab-health`)
+    - **Tune & Privacy**: `Hardware Tuning` (`#tab-perf`), `Privacy & System UI` (`#tab-tweaks` — promoted out of buried sub-tab into a first-class destination, deprecating `#subNavTabs`)
+    - **Purge & Reclaim**: `Bloatware Apps` (`#tab-bloat`), `Edge Removal` (`#tab-edge`), `Disk Cleanup` (`#tab-space`)
+  - Keep compact Hardware Spec Card (`CPU`, `GPU`, `RAM`, `SSD`, `Board`) anchored cleanly at rail bottom; remove redundant sidebar telemetry strip & bottom tool cluster now housed in Top Command Bar.
+- **R1.3 Contextual Queue Staging Pill (`#batchQueueDock`)**:
+  - Hide the bottom footer completely when `selectedCount === 0` (clean unobstructed canvas on Overview & Live Telemetry).
+  - Smoothly slide up a floating obsidian-crimson Staging Bar when `selectedCount > 0`, displaying queued breakdown (`N selected across X modules · Y GB to free`), `[Clear]`, and `[Execute Selected]`.
+- **R1.4 De-duplicated Command Center (`#tab-home`) & Responsive Layout Fix**:
+  - Replace 3 competing action patterns with a clear 2-part hierarchy:
+    1. **System Hero Deck**: Adaptive Hardware Profile card (left) + Live PC Health Radial Gauge & Unified 1-Click `Optimize PC` action (right).
+    2. **Domain Health & Quick-Jump Matrix + Storage Reclaim Bar**: Concise 4-card actionable domain summary (`Hardware Tuning`, `Privacy & UI`, `Bloatware & Edge`, `Disk Space`) linking cleanly into each dedicated view without duplicate sliders/paragraphs.
+  - Fix `.profile-banner-main` narrow-screen height inflation bug (`flex: 1 1 22rem` -> CSS Grid / `flex: 1 1 auto`) so compact viewports (`< 46rem`) have zero multi-hundred-pixel vertical gaps.
 
-## R2: Cleaner Layout & Bug Remediation
-- **R2.1**: Unify Overview `PC Score` (`#healthScoreText`) and Sidebar/Health badge (`#navBadgeHealth`) to display consistent `overallHealthScore`, showing `Opt XX%` cleanly in sub-copy so two conflicting percentages never appear.
-- **R2.2**: Replace cramped stacked `metric-cell-dual` in Overview Column 4 with a symmetrical 4-column metric strip (`CPU Load`, `GPU Temp/Load`, `Memory`, `PC Health`) plus a sleek dedicated **Storage & Space Reclaim Bar** row directly beneath/integrated cleanly so nothing wraps awkwardly or truncates sublabels (`161 procs · 50%`).
-- **R2.3**: Clean up sidebar spec alignment (`dt` / `dd` separation and spacing) so long CPU/RAM/SSD strings never collide with left labels.
-- **R2.4**: Widen `.tab-panel` (`74rem`) and tighten vertical header/context stacks (`#tab-perf` Top RAM + Profile bar merged slimly; eliminate orphan wrapping `"15 recommended"` badge).
-- **R2.5**: Eliminate duplicated description + rationale walls on `#tab-perf` and `#tab-bloat`/`#sub-tweaks` toggle rows (show concise single description line + compact distinct hardware note badge/line only when non-redundant).
+## R2: Upgraded Crimson Blood & Obsidian HUD Visual System
+- **R2.1**: Layered dark obsidian surfaces (`#000000` canvas with subtle top-left crimson radial depth, `#050507` rail, directional `#0d0c0f -> #070709` cards, inset specular rim-light `rgba(255,255,255,0.05)` and crimson border accents `#8f0a1e` / `#dc143c`).
+- **R2.2**: Strict WCAG 2.1 AA verification in both Dark (Crimson Blood & Obsidian) and Light (Alabaster & Deep Crimson `#9f1239`) modes: >= 4.5:1 text contrast, >= 3:1 control borders, focus outlines (`:focus-visible`), and non-color indicators alongside color tones.
+- **R2.3**: Unified technical Lucide-proportioned inline SVG icons (`1.75px` stroke, crisp `round` caps) + `font-variant-numeric: tabular-nums` across all telemetry readouts, gauges, and badges.
+- **R2.4**: Preserve existing `WinPurge.exe` and `public/logo.png` crimson hexagonal shield emblem from `e7c0d64`.
 
-## R3: Real-Time Charts & Visual Polish
-- **R3.1**: Fix System Balance radar SVG (`patchRadarChart`) `viewBox="0 0 320 244"` and centered geometry (`cx=160, cy=122, maxR=68, labelR=88`) so `"Privacy 100%"` and all outer labels never clip.
-- **R3.2**: Fix Per-Thread CPU matrix (`renderPerCoreMatrix`) column count (`--core-cols` computed cleanly for thread count, e.g., 6 columns for 12 threads -> symmetric 6x2 grid with zero orphan empty slots).
-- **R3.3**: Upgrade 60s SVG sparklines (`patchInteractiveChart`) with smooth crimson SVG `<linearGradient>` area fills, subtle grid hairlines, glowing active endpoint dot, and crisp tooltip contrast.
-- **R3.4**: Rebalance Network Real-Time full-width layout on desktop (`health-chart-card-net`) so chart & 4-column metadata grid align cleanly with zero 45% dead whitespace block.
-- **R3.5**: Cleanly shorten/format Drive and NIC adapter names in metadata cells with `title` tooltips to eliminate mid-word ellipsis truncation (`Intel(R) Ethernet Co...`, `SanDisk X400 M.2 2...`).
+## R3: Cohesive Native Animation & Physics Engine
+- **R3.1 Directional View Transitions**: Tab switching triggers `document.startViewTransition({ update, types: [direction] })` (`forward` / `backward`) with subtle vertical+opacity cross-morph and mandatory post-transition focus routing (`transition.finished.finally(...)`).
+- **R3.2 Anchored Active Tab Indicator**: Left rail active bar smoothly glides along `--active-nav` using CSS Anchor Positioning (`position-anchor`, `anchor(self-start)` / `anchor(self-end)`) + spring `linear()` easing, with `@supports not (position-anchor: --active-nav)` left-border fallback.
+- **R3.3 Spring Micro-Interactions & Intrinsic Accordions**: `linear()` spring curves (`--spring-snappy`) on buttons, switches, filter pills, and hover states; `interpolate-size: allow-keywords` for `<details>` (`#healthProfileDetails`) and `[Why]` expandable notes.
+- **R3.4 Staggered Reveals & Living Telemetry**: `sibling-index()` CSS cascade (with `!CSS.supports` JS fallback) staggered card entrance capped cleanly for responsiveness; smooth SVG arc gauge animation + live 1Hz pulse indicator + WAAPI ripple/scan feedback on Rescan / Free RAM / Execute.
+- **R3.5 Top-Layer Dialog & Popover Transitions**: `@starting-style` + `overlay` + `transition-behavior: allow-discrete` + `closeTopLayer()` fallback for `#consoleModal`, `#revertConfirmDialog`, and `#safetySettingsPopover`.
+- **R3.6 Reduced-Motion Compliance**: Wrap spatial/transform motion inside `@media (prefers-reduced-motion: no-preference)`, cancel view-transition pseudo animations under `prefers-reduced-motion: reduce`, and keep instant opacity transitions without global `0.01ms` hacks.
 
-## R4: Live Browser Verification
-- **R4.1**: `node --check public/app.js` and DOM ID audit pass with zero errors.
-- **R4.2**: Recompile `WinPurge.exe` cleanly (`exit 0`).
-- **R4.3**: Start live server and visually inspect dark + light themes across all tabs (Overview, PC Health, Performance, Microsoft Edge, Disk Cleanup, Apps & Privacy) at `1280x860` and narrow container width via live Chromium `browser` subagent, confirming zero clipping, contrast compliance, live 1Hz updates, and interactive hover tooltips.
+## R4: Verification & Live Desktop Quality Gate
+- **R4.1**: `node --check public/app.js` + automated DOM ID / API contract integrity check passes with zero regressions.
+- **R4.2**: Live Chromium multi-viewport visual & interaction inspection across all 7 domain views, popover, modals, dark/light themes, narrow width (`640px` & `1280x860`), and `prefers-reduced-motion: reduce` emulation.
+- **R4.3**: Clean single-window desktop verification via `WinPurge.exe` (rebuild only if launcher/resources change; assets live-served from `public/`).
