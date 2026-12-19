@@ -8,4 +8,5 @@ node_modules/
 # Runtime temporary profiles
 .test_profile/
 .winpurge_runtime/
+.superpowers/
 temp_check.ps1
