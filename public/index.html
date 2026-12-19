@@ -4,6 +4,16 @@
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <meta name="color-scheme" content="dark light" />
+  <script>
+    try {
+      var saved = localStorage.getItem('winpurge-theme');
+      var resolved = saved === 'light' ? 'light' : 'dark';
+      document.documentElement.dataset.theme = resolved;
+      document.querySelector('meta[name="color-scheme"]').content = resolved;
+    } catch (_) {
+      document.documentElement.dataset.theme = 'dark';
+    }
+  </script>
   <title>WinPurge — Windows Optimizer &amp; Debloater</title>
   <link rel="icon" type="image/png" href="/logo.png" />
   <link rel="shortcut icon" href="/favicon.ico" />
@@ -197,7 +207,7 @@
         <div class="metric-strip metric-strip-4" aria-label="Key system metrics">
           <div class="metric-cell">
             <div class="metric-top">
-              <span class="metric-label">CPU &amp; Load</span>
+              <span class="metric-label">CPU Load</span>
               <span class="metric-value" id="ovCpuVal">--%</span>
             </div>
             <div class="mini-bar" aria-hidden="true">
@@ -208,7 +218,7 @@
 
           <div class="metric-cell">
             <div class="metric-top">
-              <span class="metric-label">GPU &amp; Temp</span>
+              <span class="metric-label">GPU</span>
               <span class="metric-value" id="ovGpuVal">--</span>
             </div>
             <div class="mini-bar" aria-hidden="true">
@@ -233,33 +243,32 @@
             </div>
           </div>
 
-          <div class="metric-cell metric-cell-dual">
-            <div class="metric-dual-block">
-              <div class="metric-top">
-                <span class="metric-label">Space to Free</span>
-                <span class="metric-value metric-value-sm" id="totalReclaimValue">0.00 GB</span>
-              </div>
-              <div class="mini-bar" aria-hidden="true">
-                <div class="mini-bar-used" id="diskBarUsed"></div>
-                <div class="mini-bar-reclaim" id="diskBarReclaim"></div>
-              </div>
-              <p class="metric-sub" id="diskSummarySub">Scanning system drive...</p>
+          <div class="metric-cell">
+            <div class="metric-top">
+              <span class="metric-label">PC Health</span>
+              <span class="metric-value" id="healthScoreText">--%</span>
             </div>
-            <div class="metric-dual-divider" aria-hidden="true"></div>
-            <div class="metric-dual-block">
-              <div class="metric-top">
-                <span class="metric-label">PC Score</span>
-                <span class="metric-value metric-value-sm" id="healthScoreText">--%</span>
-              </div>
-              <div class="mini-bar" aria-hidden="true">
-                <div class="mini-bar-health" id="healthBarScore"></div>
-              </div>
-              <div class="metric-sub-row">
-                <span class="metric-sub" id="healthDetailText">Checking optimization state...</span>
-                <button class="btn-link" id="btnOpenHealthFromOverview" type="button">Health charts</button>
-              </div>
+            <div class="mini-bar" aria-hidden="true">
+              <div class="mini-bar-health" id="healthBarScore"></div>
+            </div>
+            <div class="metric-sub-row">
+              <span class="metric-sub" id="healthDetailText">Checking optimization state...</span>
+              <button class="btn-link" id="btnOpenHealthFromOverview" type="button">Health charts</button>
             </div>
           </div>
+        </div>
+
+        <!-- Storage & Space to Free Ribbon -->
+        <div class="reclaim-strip" aria-label="System drive and reclaimable space">
+          <div class="reclaim-strip-head">
+            <span class="metric-label">System Drive &amp; Space to Free</span>
+            <strong class="reclaim-strip-val" id="totalReclaimValue">0.00 GB</strong>
+          </div>
+          <div class="mini-bar reclaim-strip-bar" aria-hidden="true">
+            <div class="mini-bar-used" id="diskBarUsed"></div>
+            <div class="mini-bar-reclaim" id="diskBarReclaim"></div>
+          </div>
+          <p class="metric-sub reclaim-strip-sub" id="diskSummarySub">Scanning system drive...</p>
         </div>
 
         <!-- Recommended Actions Grouped List -->
