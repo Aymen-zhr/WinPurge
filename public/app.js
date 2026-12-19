@@ -50,6 +50,7 @@
   let activeTabId = 'tab-home';
   let activeTransitionSeq = 0;
   let lastDockCount = 0;
+  let dockExitSeq = 0;
 
   let activeBloatCategory = 'ALL';
   let activePerfCategory = 'ALL';
@@ -570,8 +571,26 @@
     });
   }
 
+  function waitForAnimationsWithTimeout(el, { subtree = false, timeoutMs = 500 } = {}) {
+    const animations = typeof el?.getAnimations === 'function'
+      ? el.getAnimations({ subtree })
+      : [];
+    if (animations.length === 0) return Promise.resolve();
+    let timerId = null;
+    const timeoutPromise = new Promise((resolve) => {
+      timerId = setTimeout(resolve, timeoutMs);
+    });
+    return Promise.race([
+      Promise.allSettled(animations.map((a) => a.finished)).finally(() => {
+        if (timerId !== null) clearTimeout(timerId);
+      }),
+      timeoutPromise
+    ]);
+  }
+
   function showDock(dockEl) {
     if (!dockEl) return;
+    dockExitSeq++;
     dockEl.removeAttribute('data-closing');
     if (dockEl.hidden) {
       dockEl.hidden = false;
@@ -580,33 +599,23 @@
 
   async function hideDock(dockEl, onHidden = null) {
     if (!dockEl || dockEl.hidden || dockEl.hasAttribute('data-closing')) return;
+    const exitSeq = ++dockExitSeq;
     if (dockEl.contains(document.activeElement)) {
       focusActivePanelHeading(activeTabId);
     }
     if (!canTransitionDisplay() && !respectReducedMotion()) {
       dockEl.setAttribute('data-closing', '');
-      const animations = dockEl.getAnimations ? dockEl.getAnimations({ subtree: true }) : [];
-      if (animations.length > 0) {
-        await Promise.race([
-          Promise.allSettled(animations.map((a) => a.finished)),
-          new Promise((resolve) => setTimeout(resolve, 350))
-        ]);
-      }
-      if (!dockEl.hasAttribute('data-closing')) return;
+      await waitForAnimationsWithTimeout(dockEl, { subtree: true, timeoutMs: 350 });
+      if (exitSeq !== dockExitSeq || !dockEl.hasAttribute('data-closing')) return;
       dockEl.removeAttribute('data-closing');
     }
     dockEl.hidden = true;
     if (typeof onHidden === 'function') {
       if (canTransitionDisplay() && typeof dockEl.getAnimations === 'function') {
-        const animations = dockEl.getAnimations();
-        if (animations.length > 0) {
-          await Promise.race([
-            Promise.allSettled(animations.map((a) => a.finished)),
-            new Promise((resolve) => setTimeout(resolve, 500))
-          ]);
-        }
-        if (!dockEl.hidden) return;
+        await waitForAnimationsWithTimeout(dockEl, { subtree: false, timeoutMs: 500 });
+        if (exitSeq !== dockExitSeq || !dockEl.hidden) return;
       }
+      if (exitSeq !== dockExitSeq || !dockEl.hidden) return;
       onHidden();
     }
   }
@@ -680,17 +689,24 @@
   /* Navigation & WAI-ARIA Tablist Support with Directional View Transitions */
   function applyTabDOM(tabId) {
     activeTabId = tabId;
+    const navList = document.getElementById('mainNavTabs');
     document.querySelectorAll('.nav-tab').forEach((btn) => {
       const isActive = btn.dataset.tab === tabId;
       btn.classList.toggle('active', isActive);
       btn.setAttribute('aria-selected', String(isActive));
       btn.setAttribute('tabindex', isActive ? '0' : '-1');
+      if (isActive && navList && navList.scrollWidth > navList.clientWidth) {
+        btn.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+      }
     });
     document.querySelectorAll('.tab-panel').forEach((panel) => {
       panel.classList.toggle('active', panel.id === tabId);
     });
     const mainPane = document.getElementById('mainPane');
     if (mainPane) mainPane.scrollTop = 0;
+    if (tabId === 'tab-home') {
+      applyStaggerIndices(document.querySelector('.domain-matrix'));
+    }
     if (tabId === 'tab-health') {
       renderHealthTab();
     }
@@ -809,7 +825,7 @@
     const sideBadge = document.getElementById('sideProfileBadge');
     if (sideBadge) {
       sideBadge.textContent = profile?.name || 'Adaptive Profile';
-      sideBadge.title = profileTagline;
+      sideBadge.title = `${profile?.name || 'Adaptive Profile'} — ${profileTagline}`;
     }
 
     const nameEl = document.getElementById('profileName');
@@ -951,8 +967,16 @@
     const ctx = getHardwareContext();
     const { sys, hw, h } = ctx;
 
-    document.getElementById('hwCpuShort').textContent = ctx.cpuShort;
-    document.getElementById('hwGpuShort').textContent = ctx.gpuShort;
+    const hwCpuEl = document.getElementById('hwCpuShort');
+    if (hwCpuEl) {
+      hwCpuEl.textContent = ctx.cpuShort;
+      hwCpuEl.title = ctx.cpuShort;
+    }
+    const hwGpuEl = document.getElementById('hwGpuShort');
+    if (hwGpuEl) {
+      hwGpuEl.textContent = ctx.gpuShort;
+      hwGpuEl.title = ctx.gpuShort;
+    }
     const hwRamEl = document.getElementById('hwRamShort');
     if (hwRamEl) {
       const compactRam = ctx.ramLabel.length > 18
@@ -967,7 +991,11 @@
       hwDiskEl.textContent = compactDisk;
       hwDiskEl.title = ctx.diskRaw || compactDisk;
     }
-    document.getElementById('hwBoardShort').textContent = ctx.boardShort;
+    const hwBoardEl = document.getElementById('hwBoardShort');
+    if (hwBoardEl) {
+      hwBoardEl.textContent = ctx.boardShort;
+      hwBoardEl.title = ctx.boardShort;
+    }
 
     document.getElementById('sysOsLabel').textContent =
       `${ctx.osName} (Build ${ctx.osBuild}) • ${ctx.boardShort}`;
@@ -1091,9 +1119,9 @@
     const ovDiskVal = document.getElementById('ovDiskVal');
     const ovDiskBar = document.getElementById('ovDiskBar');
     const ovDiskSub = document.getElementById('ovDiskSub');
-    if (ovDiskVal) ovDiskVal.textContent = `${formatBytes(diskFree)} free`;
+    if (ovDiskVal) ovDiskVal.textContent = formatBytes(diskFree);
     if (ovDiskBar) ovDiskBar.style.setProperty('--used-pct', `${diskUsedPct.toFixed(1)}%`);
-    if (ovDiskSub) ovDiskSub.textContent = `${Math.round(diskUsedPct)}% used · ${ctx.diskShort}`;
+    if (ovDiskSub) ovDiskSub.textContent = `Free · ${Math.round(diskUsedPct)}% used · ${ctx.diskShort}`;
 
     document.getElementById('totalReclaimValue').textContent = formatBytes(totalReclaimBytes);
     document.getElementById('diskBarUsed').style.setProperty('--used-pct', `${usedAfterPct.toFixed(1)}%`);
@@ -1411,6 +1439,7 @@
         ? '<span class="tag-badge tag-warn">Optional</span>'
         : '';
 
+      const cleanDesc = String(comp.description || '').replace(/\s*\(\s*\)/g, '');
       const row = document.createElement('div');
       row.className = 'setting-row';
       row.innerHTML = `
@@ -1420,7 +1449,7 @@
             ${statusBadge}
             ${optBadge}
           </div>
-          <p class="setting-desc">${escapeHtml(comp.description)}</p>
+          <p class="setting-desc">${escapeHtml(cleanDesc)}</p>
           <div class="setting-path">${escapeHtml(comp.path)}</div>
         </div>
         <div class="setting-controls">
@@ -3566,6 +3595,7 @@
     initDialogFallbacks();
     initSafetyPopover();
     updateSafetySummaryBadge();
+    applyStaggerIndices(document.querySelector('.domain-matrix'));
     initChartHoverDelegation();
 
     initTablistKeyboardNav(document.getElementById('mainNavTabs'), '.nav-tab', (el) => el.dataset.tab, switchTab);

@@ -76,6 +76,8 @@
     --raw-shadow-light: rgb(20 15 17 / 0.08);
     --raw-shadow-heavy-dark: rgb(0 0 0 / 0.62);
     --raw-shadow-heavy-light: rgb(20 15 17 / 0.16);
+    --raw-tooltip-shadow-dark: rgb(0 0 0 / 0.48);
+    --raw-tooltip-shadow-light: rgb(20 15 17 / 0.14);
     --raw-backdrop-dark: rgb(0 0 0 / 0.66);
     --raw-backdrop-light: rgb(20 15 17 / 0.38);
 
@@ -129,6 +131,7 @@
     --rim-highlight: inset 0 1px 0 light-dark(var(--raw-rim-light), var(--raw-rim-dark));
     --surface-shadow: 0 1px 0 light-dark(rgb(20 15 17 / 0.03), rgb(255 255 255 / 0.025)), 0 8px 24px light-dark(var(--raw-shadow-light), var(--raw-shadow-dark));
     --overlay-shadow: 0 22px 54px light-dark(var(--raw-shadow-heavy-light), var(--raw-shadow-heavy-dark));
+    --tooltip-shadow: 0 6px 18px light-dark(var(--raw-tooltip-shadow-light), var(--raw-tooltip-shadow-dark));
     --backdrop-scrim: light-dark(var(--raw-backdrop-light), var(--raw-backdrop-dark));
 
     --scrollbar-track: light-dark(var(--raw-scroll-track-light), var(--raw-scroll-track-dark));
@@ -159,7 +162,7 @@
     --ease-out-expo: cubic-bezier(0.16, 1, 0.3, 1);
     --spring-snappy: cubic-bezier(0.22, 1, 0.36, 1);
     --spring-gentle: cubic-bezier(0.22, 1, 0.36, 1);
-    --stagger-step: 22ms;
+    --stagger-step: 18ms;
   }
 
   @supports (animation-timing-function: linear(0, 1)) {
@@ -221,6 +224,7 @@
       --rim-highlight: inset 0 1px 0 var(--raw-rim-dark);
       --surface-shadow: 0 8px 24px var(--raw-shadow-dark);
       --overlay-shadow: 0 22px 54px var(--raw-shadow-heavy-dark);
+      --tooltip-shadow: 0 6px 18px var(--raw-tooltip-shadow-dark);
       --backdrop-scrim: var(--raw-backdrop-dark);
       --scrollbar-track: var(--raw-scroll-track-dark);
       --scrollbar-thumb: var(--raw-scroll-thumb-dark);
@@ -255,6 +259,7 @@
       --rim-highlight: inset 0 1px 0 var(--raw-rim-light);
       --surface-shadow: 0 6px 20px var(--raw-shadow-light);
       --overlay-shadow: 0 22px 54px var(--raw-shadow-heavy-light);
+      --tooltip-shadow: 0 6px 18px var(--raw-tooltip-shadow-light);
       --backdrop-scrim: var(--raw-backdrop-light);
       --scrollbar-track: var(--raw-scroll-track-light);
       --scrollbar-thumb: var(--raw-scroll-thumb-light);
@@ -412,9 +417,21 @@
     overflow-x: clip;
     scrollbar-gutter: stable;
     overscroll-behavior: contain;
-    padding: 1.5rem 2rem 5.5rem;
+    padding: 1.5rem 2rem 2rem;
     scrollbar-width: thin;
     scrollbar-color: var(--scrollbar-thumb) var(--scrollbar-track);
+  }
+
+  .app-shell:has(#batchQueueDock:not([hidden])) .main-pane {
+    padding-block-end: 6.5rem;
+    scroll-padding-block-end: 6.5rem;
+  }
+
+  @supports not selector(:has(*)) {
+    .main-pane {
+      padding-block-end: 6.5rem;
+      scroll-padding-block-end: 6.5rem;
+    }
   }
 
   @supports not (scrollbar-color: auto) {
@@ -470,7 +487,14 @@
     }
 
     .main-pane {
-      padding: 1rem 0.9rem 5.75rem;
+      padding: 1rem 0.9rem 2rem;
+    }
+
+    @media (width <= 680px) {
+      .app-shell:has(#batchQueueDock:not([hidden])) .main-pane {
+        padding-block-end: 7.75rem;
+        scroll-padding-block-end: 7.75rem;
+      }
     }
   }
 }
@@ -605,7 +629,7 @@
   .topbar-metric-label {
     color: var(--text-muted);
     font-weight: 600;
-    font-size: 0.66rem;
+    font-size: 0.6875rem;
     letter-spacing: 0.055em;
     text-transform: uppercase;
   }
@@ -650,7 +674,7 @@
 
   .safety-summary-badge {
     font-family: var(--font-mono);
-    font-size: 0.67rem;
+    font-size: 0.6875rem;
     font-weight: 600;
     font-variant-numeric: tabular-nums;
     color: var(--text-secondary);
@@ -690,7 +714,8 @@
   .safety-popover {
     position: fixed;
     margin: 0;
-    inset: 3.5rem 0.75rem auto auto;
+    flex-direction: column;
+    gap: 0.7rem;
     inline-size: min(22.5rem, calc(100dvi - 1.5rem));
     max-inline-size: calc(100dvi - 1.5rem);
     padding: 0.95rem 1rem 1rem;
@@ -725,12 +750,16 @@
     .safety-popover {
       inset: 3.5rem 0.75rem auto auto;
     }
+
+    @media (width <= 680px) {
+      .safety-popover {
+        inset-block-start: 9.25rem;
+      }
+    }
   }
 
   :is(.safety-popover:popover-open):where(:not([data-closing])) {
     display: flex;
-    flex-direction: column;
-    gap: 0.7rem;
   }
 
   .safety-popover-head {
@@ -814,7 +843,7 @@
 
   .nav-group-label {
     padding: 0.12rem 0.65rem 0.25rem;
-    font-size: 0.65rem;
+    font-size: 0.6875rem;
     font-weight: 600;
     letter-spacing: 0.085em;
     text-transform: uppercase;
@@ -946,25 +975,27 @@
   }
 
   .side-profile-badge {
-    display: block;
+    display: -webkit-box;
+    -webkit-line-clamp: 2;
+    -webkit-box-orient: vertical;
     position: relative;
-    padding: 0.28rem 0.5rem 0.28rem 1.15rem;
+    padding: 0.3rem 0.5rem 0.3rem 1.15rem;
     border-radius: var(--radius-sm);
     background: color-mix(in oklab, var(--crimson-deep) 24%, var(--bg-terminal));
     border: 1px solid var(--crimson-border);
     font-size: 0.71rem;
     font-weight: 600;
+    line-height: 1.3;
     color: var(--text-primary);
     overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
+    overflow-wrap: anywhere;
   }
 
   .side-profile-badge::before {
     content: "";
     position: absolute;
     inset-inline-start: 0.48rem;
-    inset-block-start: 50%;
+    inset-block-start: 0.72rem;
     translate: 0 -50%;
     inline-size: 0.38rem;
     block-size: 0.38rem;
@@ -978,6 +1009,7 @@
     grid-template-columns: 3.1rem minmax(0, 1fr);
     gap: 0.24rem 0.5rem;
     padding-inline: 0.1rem;
+    align-items: start;
   }
 
   .spec-row {
@@ -985,7 +1017,7 @@
   }
 
   .spec-row dt {
-    font-size: 0.68rem;
+    font-size: 0.6875rem;
     font-weight: 600;
     letter-spacing: 0.03em;
     color: var(--text-muted);
@@ -993,16 +1025,18 @@
   }
 
   .spec-row dd {
+    display: -webkit-box;
+    -webkit-line-clamp: 2;
+    -webkit-box-orient: vertical;
     color: var(--text-secondary);
     font-family: var(--font-mono);
     font-size: 0.71rem;
-    line-height: 1.38;
+    line-height: 1.35;
     font-variant-numeric: tabular-nums;
     text-align: end;
     min-inline-size: 0;
     overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
+    overflow-wrap: anywhere;
   }
 
   /* ---- Alert & Snapshot Banners ---- */
@@ -1282,6 +1316,11 @@
     font-variant-numeric: tabular-nums;
     letter-spacing: -0.02em;
     color: var(--text-primary);
+    white-space: nowrap;
+  }
+
+  .metric-strip-4 .metric-value {
+    font-size: 1.06rem;
   }
 
   .metric-sub-row {
@@ -1662,7 +1701,7 @@
   }
 
   .inline-stat dt {
-    font-size: 0.68rem;
+    font-size: 0.6875rem;
     font-weight: 600;
     letter-spacing: 0.055em;
     text-transform: uppercase;
@@ -1856,7 +1895,7 @@
 
   .btn-danger {
     background: color-mix(in oklab, var(--danger-fill) 24%, var(--bg-card-solid));
-    border-color: color-mix(in oklab, var(--danger) 55%, transparent);
+    border-color: color-mix(in oklab, var(--danger) 75%, var(--bg-card-solid));
     color: var(--danger);
   }
 
@@ -2005,6 +2044,7 @@
   .native-dialog {
     margin: auto;
     padding: 0;
+    flex-direction: column;
     border: 1px solid var(--crimson-border);
     border-radius: var(--radius-lg);
     background: var(--bg-card-solid);
@@ -2020,7 +2060,6 @@
 
   :is(.native-dialog[open]):where(:not([data-closing])) {
     display: flex;
-    flex-direction: column;
   }
 
   .console-dialog {
@@ -2165,7 +2204,7 @@
   .log-badge {
     min-inline-size: 4.1rem;
     text-align: center;
-    font-size: 0.68rem;
+    font-size: 0.6875rem;
     font-weight: 600;
     padding: 0.06rem 0.3rem;
     border-radius: 3px;
@@ -2243,7 +2282,12 @@
       overflow-x: auto;
       overflow-y: hidden;
       gap: 0.2rem;
+      padding-inline: 0.75rem;
       padding-block-end: 0.2rem;
+      scroll-snap-type: x proximity;
+      scroll-padding-inline: 0.75rem;
+      -webkit-mask-image: linear-gradient(to right, transparent 0, black 16px, black calc(100% - 28px), transparent 100%);
+      mask-image: linear-gradient(to right, transparent 0, black 16px, black calc(100% - 28px), transparent 100%);
       scrollbar-width: none;
     }
 
@@ -2275,6 +2319,7 @@
       padding: 0.32rem 0.6rem;
       white-space: nowrap;
       flex-shrink: 0;
+      scroll-snap-align: start;
     }
 
     .nav-badge {
@@ -2798,7 +2843,7 @@
 
   .chart-axis-label {
     font-family: var(--font-mono);
-    font-size: 8.5px;
+    font-size: 10px;
     fill: var(--text-muted);
     font-variant-numeric: tabular-nums;
     user-select: none;
@@ -2860,7 +2905,7 @@
     font-size: 0.71rem;
     font-variant-numeric: tabular-nums;
     white-space: nowrap;
-    box-shadow: 0 6px 18px rgb(0 0 0 / 0.35);
+    box-shadow: var(--tooltip-shadow);
   }
 
   .chart-stats-footer {
@@ -2901,7 +2946,7 @@
 
   .core-bar-label {
     font-family: var(--font-mono);
-    font-size: 0.62rem;
+    font-size: 0.6875rem;
     color: var(--text-muted);
     line-height: 1;
   }
@@ -2933,7 +2978,7 @@
 
   .core-bar-pct {
     font-family: var(--font-mono);
-    font-size: 0.62rem;
+    font-size: 0.6875rem;
     color: var(--text-secondary);
     font-variant-numeric: tabular-nums;
     line-height: 1;
@@ -3218,7 +3263,7 @@
   .radar-label {
     fill: var(--text-secondary);
     font-family: var(--font-sans);
-    font-size: 0.68rem;
+    font-size: 0.6875rem;
     font-weight: 500;
   }
 
@@ -3396,38 +3441,30 @@
    Compositor-only properties + strict prefers-reduced-motion compliance.
    ========================================================================== */
 @layer motion {
-  @keyframes vt-out-forward {
+  @keyframes vt-out-fast {
     to {
       opacity: 0;
-      translate: 0 -10px;
     }
   }
 
   @keyframes vt-in-forward {
     from {
       opacity: 0;
-      translate: 0 14px;
-    }
-  }
-
-  @keyframes vt-out-backward {
-    to {
-      opacity: 0;
-      translate: 0 10px;
+      translate: 0 9px;
     }
   }
 
   @keyframes vt-in-backward {
     from {
       opacity: 0;
-      translate: 0 -14px;
+      translate: 0 -9px;
     }
   }
 
   @keyframes fadeSlideIn {
     from {
       opacity: 0;
-      translate: 0 8px;
+      translate: 0 6px;
     }
     to {
       opacity: 1;
@@ -3460,22 +3497,22 @@
 
   @media (prefers-reduced-motion: no-preference) {
     html:active-view-transition-type(forward)::view-transition-old(panel-stage) {
-      animation: vt-out-forward 240ms var(--ease-out-expo) both;
+      animation: vt-out-fast 120ms ease-out both;
       mix-blend-mode: normal;
     }
 
     html:active-view-transition-type(forward)::view-transition-new(panel-stage) {
-      animation: vt-in-forward 240ms var(--ease-out-expo) both;
+      animation: vt-in-forward 200ms var(--ease-out-expo) both;
       mix-blend-mode: normal;
     }
 
     html:active-view-transition-type(backward)::view-transition-old(panel-stage) {
-      animation: vt-out-backward 240ms var(--ease-out-expo) both;
+      animation: vt-out-fast 120ms ease-out both;
       mix-blend-mode: normal;
     }
 
     html:active-view-transition-type(backward)::view-transition-new(panel-stage) {
-      animation: vt-in-backward 240ms var(--ease-out-expo) both;
+      animation: vt-in-backward 200ms var(--ease-out-expo) both;
       mix-blend-mode: normal;
     }
 
@@ -3571,11 +3608,11 @@
       }
     }
 
-    /* Capped staggered sibling cascade (fallback var(--sibling-index), native sibling-index() gated with literal unit) */
+    /* Capped staggered sibling cascade (max delay ~180ms, per-item 200ms) */
     .setting-group > .setting-row,
     .health-charts-grid > .health-chart-card,
     .domain-matrix > .domain-card {
-      animation: fadeSlideIn 280ms var(--ease-out-expo) backwards;
+      animation: fadeSlideIn 200ms var(--ease-out-expo) backwards;
       animation-delay: calc(min(var(--sibling-index, 1), 10) * var(--stagger-step));
     }
 
@@ -3592,10 +3629,16 @@
   .native-dialog,
   .safety-popover {
     opacity: 0;
+    pointer-events: none;
     transition-property: opacity, translate, scale, display, overlay;
     transition-duration: 220ms;
     transition-timing-function: var(--ease-out-expo);
     transition-behavior: allow-discrete;
+  }
+
+  .native-dialog:where(:not([open]), [data-closing]),
+  .safety-popover:where(:not(:popover-open), [data-closing]) {
+    pointer-events: none;
   }
 
   @media (prefers-reduced-motion: no-preference) {
@@ -3612,6 +3655,7 @@
 
   :is(.native-dialog[open], .safety-popover:popover-open):where(:not([data-closing])) {
     opacity: 1;
+    pointer-events: auto;
 
     @starting-style {
       opacity: 0;
@@ -3637,8 +3681,7 @@
     }
   }
 
-  .native-dialog::backdrop,
-  .safety-popover::backdrop {
+  .native-dialog::backdrop {
     overflow: hidden;
     overscroll-behavior: contain;
     background-color: rgb(0 0 0 / 0);
@@ -3669,14 +3712,18 @@
     opacity: 1;
     transition-property: display, opacity, translate;
     transition-duration: 240ms;
-    transition-timing-function: cubic-bezier(0.22, 1, 0.36, 1);
+    transition-timing-function: ease-out, ease-out, cubic-bezier(0.22, 1, 0.36, 1);
     transition-behavior: allow-discrete;
+  }
+
+  .batch-queue-dock:where([hidden], [data-closing]) {
+    pointer-events: none;
   }
 
   @media (prefers-reduced-motion: no-preference) {
     .batch-queue-dock {
       translate: 0 0;
-      transition-timing-function: var(--spring-snappy);
+      transition-timing-function: ease-out, ease-out, var(--spring-snappy);
     }
 
     @starting-style {
@@ -3702,7 +3749,6 @@
     .native-dialog,
     .native-dialog::backdrop,
     .safety-popover,
-    .safety-popover::backdrop,
     .batch-queue-dock {
       transition-duration: 100ms;
     }
@@ -3730,7 +3776,6 @@
   @media (forced-colors: active) {
     .command-topbar,
     .topbar-telemetry-strip,
-    .topbar-metric,
     .safety-popover,
     .safety-summary-badge,
     .sidebar,
@@ -3779,12 +3824,22 @@
     .privilege-pill,
     .stream-pill,
     .status-badge,
+    .log-badge,
     .tag-badge {
       border: 1px solid CanvasText;
       background: Canvas;
       background-image: none;
       color: CanvasText;
       box-shadow: none;
+    }
+
+    .topbar-metric {
+      background: Canvas;
+      color: CanvasText;
+    }
+
+    .topbar-metric:not(:last-child) {
+      border-inline-end: 1px solid CanvasText;
     }
 
     .command-topbar::after {
@@ -3822,6 +3877,8 @@
     .subsystem-bar-fill,
     .seg-part-primary,
     .seg-part-cache,
+    .row-usage-bar,
+    .diag-dot,
     .console-nav-dot.is-running,
     .stream-pill.is-live::before,
     .side-profile-badge::before,
@@ -3831,7 +3888,8 @@
 
     .btn-primary,
     .nav-tab.active,
-    .filter-pill.active {
+    .filter-pill.active,
+    .log-done .log-badge {
       background: Highlight;
       color: HighlightText;
       border-color: Highlight;
@@ -3842,7 +3900,8 @@
       color: HighlightText;
     }
 
-    .setting-row:has(input[type="checkbox"]:checked) {
+    .setting-row:has(input[type="checkbox"]:checked),
+    .setting-row.is-selected {
       outline: 2px solid Highlight;
       outline-offset: -2px;
     }
