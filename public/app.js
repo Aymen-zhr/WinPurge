@@ -596,7 +596,19 @@
       dockEl.removeAttribute('data-closing');
     }
     dockEl.hidden = true;
-    if (typeof onHidden === 'function') onHidden();
+    if (typeof onHidden === 'function') {
+      if (canTransitionDisplay() && typeof dockEl.getAnimations === 'function') {
+        const animations = dockEl.getAnimations();
+        if (animations.length > 0) {
+          await Promise.race([
+            Promise.allSettled(animations.map((a) => a.finished)),
+            new Promise((resolve) => setTimeout(resolve, 500))
+          ]);
+        }
+        if (!dockEl.hidden) return;
+      }
+      onHidden();
+    }
   }
 
   function clearSelectionQueue() {
