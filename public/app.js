@@ -1,4 +1,9 @@
 (() => {
+  'use strict';
+
+  /* ==========================================================================
+     State
+     ========================================================================== */
   let scanData = null;
   let initialDefaultsApplied = false;
   let activeJobTimer = null;
@@ -24,11 +29,13 @@
     diskRead: [],
     diskWrite: [],
     netRx: [],
-    netTx: []
+    netTx: [],
+    bat: []
   };
 
+  let activeHealthDevice = 'cpu';
   const chartRegistry = new Map();
-  let hoveredChart = null; // { chartId, clientX, clientY }
+  let hoveredChart = null; // { chartId, clientX }
 
   const selected = {
     edge: new Set(),
@@ -45,55 +52,68 @@
     'tab-tweaks',
     'tab-bloat',
     'tab-edge',
-    'tab-space'
+    'tab-space',
+    'tab-settings'
   ];
   let activeTabId = 'tab-home';
   let activeTransitionSeq = 0;
-  let lastDockCount = 0;
   let dockExitSeq = 0;
+  let lastRunContext = null;
 
-  let activeBloatCategory = 'ALL';
-  let activePerfCategory = 'ALL';
   let bloatSearchQuery = '';
   let showInstalledOnly = true;
 
   const hasNativeSwitch = 'switch' in HTMLInputElement.prototype;
-  const supportsHasSelector =
-    typeof CSS !== 'undefined' &&
-    typeof CSS.supports === 'function' &&
-    CSS.supports('selector(:has(*))');
-  const supportsSiblingIndex =
-    typeof CSS !== 'undefined' &&
-    typeof CSS.supports === 'function' &&
-    CSS.supports('animation-delay', 'calc(sibling-index() * 0.1s)');
+  if (!hasNativeSwitch) {
+    document.documentElement.classList.add('no-native-switch');
+  }
+
+  const CHECK_SVG =
+    '<svg viewBox="0 0 16 16" width="12" height="12" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3.5 8.5 6.5 11.5 12.5 4.5" /></svg>';
+  const CHEVRON_DOWN_SVG =
+    '<svg viewBox="0 0 16 16" width="12" height="12" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m4 6 4 4 4-4" /></svg>';
+  const DIAG_OK_SVG =
+    '<svg class="diag-icon" viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3.5 8.5 6.5 11.5 12.5 4.5" /></svg>';
+  const DIAG_WARN_SVG =
+    '<svg class="diag-icon tone-warn" viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 2.5 14 13H2Z" /><path d="M8 6.5v3" /><path d="M8 11.3v.1" /></svg>';
+  const DIAG_DANGER_SVG =
+    '<svg class="diag-icon tone-danger" viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="8" cy="8" r="6" /><path d="M8 5v3.5" /><path d="M8 11v.1" /></svg>';
 
   function respectReducedMotion() {
     return Boolean(window.matchMedia?.('(prefers-reduced-motion: reduce)').matches);
   }
 
-  function applyStaggerIndices(container) {
-    if (!container || supportsSiblingIndex) return;
-    const children = container.children;
-    for (let i = 0; i < children.length; i++) {
-      children[i].style.setProperty('--sibling-index', String(Math.min(i + 1, 10)));
+  function syncSwitchStateLabel(input) {
+    if (!input) return;
+    if (!hasNativeSwitch) {
+      input.setAttribute('role', 'switch');
+      input.setAttribute('aria-checked', String(Boolean(input.checked)));
+    }
+    const labelMap = {
+      chkHealthLive: 'lblHealthLiveState',
+      chkShowInstalledOnly: 'lblInstalledOnlyState',
+      chkRestorePoint: 'lblRestorePointState',
+      chkShowTerminal: 'lblShowTerminalState',
+      chkDryRun: 'lblDryRunState'
+    };
+    const labelId = labelMap[input.id];
+    if (labelId) {
+      const lbl = document.getElementById(labelId);
+      if (lbl) lbl.textContent = input.checked ? 'On' : 'Off';
+    }
+    const siblingState = input.closest('.switch-control')?.querySelector('.switch-state');
+    if (siblingState) {
+      siblingState.textContent = input.checked ? 'On' : 'Off';
     }
   }
 
-  if (!hasNativeSwitch) {
-    document.documentElement.classList.add('no-native-switch');
-  }
-
-  function syncSwitchControl(input) {
-    if (!input || hasNativeSwitch) return;
-    input.setAttribute('role', 'switch');
-    input.setAttribute('aria-checked', String(Boolean(input.checked)));
-  }
-
   function syncAllStaticSwitches() {
-    document.querySelectorAll('input[type="checkbox"][switch]').forEach(syncSwitchControl);
+    document.querySelectorAll('input[type="checkbox"][switch]').forEach(syncSwitchStateLabel);
   }
 
-  /* CSRF Session Token & Authenticated POST Helper */
+  /* ==========================================================================
+     CSRF Session Token & Authenticated POST Helper
+     ========================================================================== */
   async function ensureSessionToken() {
     if (sessionToken) return sessionToken;
     if (sessionTokenPromise) return sessionTokenPromise;
@@ -151,7 +171,9 @@
     return res;
   }
 
-  /* Native Top-Layer Dialog Helpers & Exit Fallbacks */
+  /* ==========================================================================
+     Native Dialog Helpers & Fallbacks
+     ========================================================================== */
   let supportsDisplayTransition;
   function canTransitionDisplay() {
     if (supportsDisplayTransition !== undefined) return supportsDisplayTransition;
@@ -176,11 +198,11 @@
     if (!dialog || !dialog.open) return;
     if (!supportsTopLayerExit()) {
       dialog.setAttribute('data-closing', '');
-      const animations = dialog.getAnimations({ subtree: true });
+      const animations = dialog.getAnimations ? dialog.getAnimations({ subtree: true }) : [];
       if (animations.length > 0) {
         await Promise.race([
           Promise.allSettled(animations.map((a) => a.finished)),
-          new Promise((resolve) => setTimeout(resolve, 400))
+          new Promise((resolve) => setTimeout(resolve, 250))
         ]);
       }
       if (!dialog.hasAttribute('data-closing')) return;
@@ -209,21 +231,21 @@
     }
   }
 
-  /* Theme Management */
+  /* ==========================================================================
+     Theme Management
+     ========================================================================== */
   function applyTheme(theme) {
     const resolved = theme === 'light' ? 'light' : 'dark';
     document.documentElement.dataset.theme = resolved;
     const colorSchemeMeta = document.querySelector('meta[name="color-scheme"]');
-    if (colorSchemeMeta) {
-      colorSchemeMeta.content = resolved;
-    }
+    if (colorSchemeMeta) colorSchemeMeta.content = resolved;
     try {
       localStorage.setItem('winpurge-theme', resolved);
     } catch (_) {}
-    const labelEl = document.getElementById('themeToggleText');
-    if (labelEl) {
-      labelEl.textContent = resolved === 'dark' ? 'Light' : 'Dark';
-    }
+    const darkRadio = document.getElementById('themeRadioDark');
+    const lightRadio = document.getElementById('themeRadioLight');
+    if (darkRadio) darkRadio.checked = resolved === 'dark';
+    if (lightRadio) lightRadio.checked = resolved === 'light';
   }
 
   function initTheme() {
@@ -235,14 +257,16 @@
     applyTheme(saved);
   }
 
-  /* Formatting & Hardware Helpers (Zero Hardcoded Model Names) */
+  /* ==========================================================================
+     Formatting & Hardware Helpers
+     ========================================================================== */
   function formatBytes(bytes) {
     const b = Number(bytes) || 0;
     if (b <= 0) return '0 MB';
     const gb = b / (1024 * 1024 * 1024);
-    if (gb >= 1) return `${gb.toFixed(2)} GB`;
+    if (gb >= 1) return `${gb.toFixed(gb >= 10 ? 1 : 2)} GB`;
     const mb = b / (1024 * 1024);
-    if (mb >= 1) return `${mb.toFixed(1)} MB`;
+    if (mb >= 1) return `${mb >= 10 ? Math.round(mb) : mb.toFixed(1)} MB`;
     const kb = b / 1024;
     return `${kb.toFixed(0)} KB`;
   }
@@ -254,6 +278,29 @@
     return `${Math.round(n)} MB`;
   }
 
+  function formatUptime(mins) {
+    const total = Math.max(0, Number(mins) || 0);
+    const days = Math.floor(total / 1440);
+    const hours = Math.floor((total % 1440) / 60);
+    const remMins = total % 60;
+    if (days > 0) return `${days}d ${hours}h`;
+    if (hours > 0) return `${hours}h ${remMins}m`;
+    return `${remMins}m`;
+  }
+
+  function formatRateKBps(kbps) {
+    const k = Math.max(0, Number(kbps) || 0);
+    if (k >= 1024) return `${(k / 1024).toFixed(1)} MB/s`;
+    return `${Math.round(k)} KB/s`;
+  }
+
+  function formatRateMBps(mbps) {
+    const m = Math.max(0, Number(mbps) || 0);
+    if (m >= 100) return `${Math.round(m)} MB/s`;
+    if (m >= 10) return `${m.toFixed(1)} MB/s`;
+    return `${m.toFixed(2)} MB/s`;
+  }
+
   function escapeHtml(str) {
     if (str === null || str === undefined) return '';
     return String(str)
@@ -262,6 +309,18 @@
       .replace(/>/g, '&gt;')
       .replace(/"/g, '&quot;')
       .replace(/'/g, '&#39;');
+  }
+
+  function shortenDescription(raw) {
+    const text = String(raw || '').trim();
+    if (!text) return '';
+    // Strip inline registry paths/DWORD tokens from the collapsed 1-line summary; full text remains in the expander
+    const cleaned = text
+      .replace(/\s*\([^)]*(?:HKLM|HKCU|HKCR|REG_|DWORD|0x[0-9a-f]+|bcdedit|powercfg)[^)]*\)/gi, '')
+      .replace(/\s*(?:Sets|Writes)\s+HK[A-Z_]+\\[^\s.,;]+[^.]*\.?/gi, '')
+      .replace(/\s{2,}/g, ' ')
+      .trim();
+    return cleaned || text;
   }
 
   function shortCpuName(raw) {
@@ -294,7 +353,7 @@
 
   function formatCompactDisk(raw) {
     const text = String(raw || '').trim();
-    if (!text) return 'System Drive';
+    if (!text) return 'System drive';
     return text
       .replace(/\s*\([^)]*\)\s*$/i, '')
       .replace(/\s*\((?:NVMe|SATA|SSD|HDD|M\.2)\)/gi, '')
@@ -303,11 +362,7 @@
       .replace(/\bPCIe\s+Gen\s*\d(?:\.\d)?\s*(?:x\d)?\b/gi, '')
       .replace(/\bSSD\s+(?=\d+(?:\.\d+)?\s*(?:GB|TB)\b)/gi, '')
       .replace(/\s{2,}/g, ' ')
-      .trim() || 'System Drive';
-  }
-
-  function shortDiskName(raw) {
-    return formatCompactDisk(raw);
+      .trim() || 'System drive';
   }
 
   function shortNicName(raw) {
@@ -331,8 +386,8 @@
 
   function shortBoardName(raw) {
     const text = String(raw || '').trim();
-    if (!text) return 'System Board';
-    return text.replace(/\s*\(MS-[^)]+\)/i, '').trim() || 'System Board';
+    if (!text) return 'System board';
+    return text.replace(/\s*\(MS-[^)]+\)/i, '').trim() || 'System board';
   }
 
   function getHardwareContext() {
@@ -363,27 +418,22 @@
       ramLabel = `${ramTotalGB} GB ${speedPart}`;
     }
 
-    const cpuShort = hw.cpu?.shortName ? hw.cpu.shortName : shortCpuName(cpuRaw);
-    const gpuShort = hw.gpu?.shortName ? hw.gpu.shortName : shortGpuName(gpuRaw);
-    const diskShort = formatCompactDisk(diskRaw);
-    const boardShort = shortBoardName(boardRaw);
-
     return {
       sys,
       hw,
       h,
-      cpuShort,
-      gpuShort,
+      cpuShort: hw.cpu?.shortName ? hw.cpu.shortName : shortCpuName(cpuRaw),
+      gpuShort: hw.gpu?.shortName ? hw.gpu.shortName : shortGpuName(gpuRaw),
       diskRaw,
-      diskShort,
-      boardShort,
+      diskShort: formatCompactDisk(diskRaw),
+      boardShort: shortBoardName(boardRaw),
       ramTotalMB,
       ramTotalGB,
       ramSpeed,
       ddrType,
       ramLabel,
       netAdapter: hw.network?.adapterName || h.network?.adapterName || h.network?.name || 'Network',
-      osName: hw.os?.name || sys.osName || 'Microsoft Windows',
+      osName: hw.os?.name || sys.osName || 'Windows',
       osBuild: hw.os?.build || sys.osBuild || '--'
     };
   }
@@ -405,15 +455,45 @@
     return { hasLiveSmi, isPdh, tempC, loadPct, vramUsedMB, vramTotalMB };
   }
 
-  /* Selection Management */
-  function syncWebView2Checkbox() {
-    const chk = document.getElementById('chkHomeIncludeWebView2');
-    if (!chk) return;
-    const isSelected = selected.edge.has('edge-webview2');
-    if (chk.checked !== isSelected) {
-      chk.checked = isSelected;
-    }
-    syncSwitchControl(chk);
+  function scoreTone(score) {
+    const n = Number(score) || 0;
+    if (n >= 80) return 'ok';
+    if (n >= 60) return 'warn';
+    return 'danger';
+  }
+
+  /* ==========================================================================
+     Selection Management
+     ========================================================================== */
+  function getTotalSelectionStats() {
+    let edgeBytes = 0;
+    let spaceBytes = 0;
+    let bloatBytes = 0;
+
+    (scanData?.edge?.components || []).forEach((c) => {
+      if (selected.edge.has(c.id)) edgeBytes += Number(c.size) || 0;
+    });
+    (scanData?.space || []).forEach((s) => {
+      if (selected.space.has(s.id)) spaceBytes += Number(s.size) || 0;
+    });
+    (scanData?.bloat || []).forEach((b) => {
+      if (selected.bloat.has(b.id)) bloatBytes += Number(b.size) || 0;
+    });
+
+    const totalCount =
+      selected.performance.size +
+      selected.tweaks.size +
+      selected.bloat.size +
+      selected.edge.size +
+      selected.space.size;
+
+    return {
+      totalCount,
+      totalBytes: edgeBytes + spaceBytes + bloatBytes,
+      edgeBytes,
+      spaceBytes,
+      bloatBytes
+    };
   }
 
   function applyRecommendedDefaults() {
@@ -441,7 +521,6 @@
       if (!t.applied && t.recommended) selected.tweaks.add(t.id);
     });
 
-    syncWebView2Checkbox();
     renderAll();
   }
 
@@ -471,110 +550,13 @@
     for (const id of Array.from(selected.tweaks)) {
       if (tweakMap.get(id)?.applied) selected.tweaks.delete(id);
     }
-
-    syncWebView2Checkbox();
   }
 
-  /* Safety Popover & Contextual Queue Dock Lifecycle */
-  function updateSafetySummaryBadge() {
-    const badge = document.getElementById('safetySummaryBadge');
-    const btn = document.getElementById('btnSafetyOptions');
-    if (!badge) return;
-
-    const restoreOn = Boolean(document.getElementById('chkRestorePoint')?.checked);
-    const termOn = Boolean(document.getElementById('chkShowTerminal')?.checked);
-    const dryRun = Boolean(document.getElementById('chkDryRun')?.checked);
-
-    badge.classList.remove('is-dry-run', 'is-direct', 'is-safe');
-    if (dryRun) {
-      badge.textContent = 'DRY-RUN';
-      badge.classList.add('is-dry-run');
-      if (btn) btn.dataset.safetyState = 'dry-run';
-    } else if (!restoreOn) {
-      badge.textContent = termOn ? 'Direct · Term' : 'Direct';
-      badge.classList.add('is-direct');
-      if (btn) btn.dataset.safetyState = 'direct';
-    } else {
-      badge.textContent = termOn ? 'Safe · Term' : 'Safe';
-      badge.classList.add('is-safe');
-      if (btn) btn.dataset.safetyState = 'safe';
-    }
-  }
-
-  function closeSafetyPopover(pop) {
-    if (!pop) return;
-    let isOpen = false;
-    try {
-      isOpen = pop.matches(':popover-open');
-    } catch (_) {
-      return;
-    }
-    if (!isOpen) return;
-
-    if (supportsTopLayerExit()) {
-      try {
-        pop.hidePopover();
-      } catch (_) {}
-      return;
-    }
-
-    pop.setAttribute('data-closing', '');
-    const animations = pop.getAnimations ? pop.getAnimations({ subtree: true }) : [];
-    const finish = () => {
-      if (!pop.hasAttribute('data-closing')) return;
-      pop.removeAttribute('data-closing');
-      try {
-        pop.hidePopover();
-      } catch (_) {}
-    };
-    if (animations.length > 0 && !respectReducedMotion()) {
-      Promise.race([
-        Promise.allSettled(animations.map((a) => a.finished)),
-        new Promise((resolve) => setTimeout(resolve, 300))
-      ]).then(finish);
-    } else {
-      finish();
-    }
-  }
-
-  function initSafetyPopover() {
-    const pop = document.getElementById('safetySettingsPopover');
-    if (!pop) return;
-
-    pop.addEventListener('beforetoggle', (e) => {
-      if (e.newState === 'open') {
-        pop.removeAttribute('data-closing');
-      }
-    });
-
-    const closeBtn = document.getElementById('btnCloseSafetyPopover');
-    if (closeBtn) {
-      closeBtn.addEventListener('click', (e) => {
-        if (supportsTopLayerExit()) return;
-        e.preventDefault();
-        closeSafetyPopover(pop);
-      });
-    }
-
-    document.addEventListener('keydown', (e) => {
-      if (e.key !== 'Escape') return;
-      if (document.querySelector('dialog[open]')) return;
-      let isOpen = false;
-      try {
-        isOpen = pop.matches(':popover-open');
-      } catch (_) {
-        return;
-      }
-      if (!isOpen || supportsTopLayerExit()) return;
-      e.preventDefault();
-      closeSafetyPopover(pop);
-    });
-  }
-
-  function waitForAnimationsWithTimeout(el, { subtree = false, timeoutMs = 500 } = {}) {
-    const animations = typeof el?.getAnimations === 'function'
-      ? el.getAnimations({ subtree })
-      : [];
+  /* ==========================================================================
+     Pending Changes InfoBar Lifecycle
+     ========================================================================== */
+  function waitForAnimationsWithTimeout(el, { subtree = false, timeoutMs = 250 } = {}) {
+    const animations = typeof el?.getAnimations === 'function' ? el.getAnimations({ subtree }) : [];
     if (animations.length === 0) return Promise.resolve();
     let timerId = null;
     const timeoutPromise = new Promise((resolve) => {
@@ -588,129 +570,104 @@
     ]);
   }
 
-  function showDock(dockEl) {
-    if (!dockEl) return;
+  function showPendingBar(barEl) {
+    if (!barEl) return;
     dockExitSeq++;
-    dockEl.removeAttribute('data-closing');
-    if (dockEl.hidden) {
-      dockEl.hidden = false;
-    }
+    barEl.removeAttribute('data-closing');
+    if (barEl.hidden) barEl.hidden = false;
   }
 
-  async function hideDock(dockEl, onHidden = null) {
-    if (!dockEl || dockEl.hidden || dockEl.hasAttribute('data-closing')) return;
+  async function hidePendingBar(barEl, onHidden = null) {
+    if (!barEl || barEl.hidden || barEl.hasAttribute('data-closing')) return;
     const exitSeq = ++dockExitSeq;
-    if (dockEl.contains(document.activeElement)) {
+    if (barEl.contains(document.activeElement)) {
       focusActivePanelHeading(activeTabId);
     }
     if (!canTransitionDisplay() && !respectReducedMotion()) {
-      dockEl.setAttribute('data-closing', '');
-      await waitForAnimationsWithTimeout(dockEl, { subtree: true, timeoutMs: 350 });
-      if (exitSeq !== dockExitSeq || !dockEl.hasAttribute('data-closing')) return;
-      dockEl.removeAttribute('data-closing');
+      barEl.setAttribute('data-closing', '');
+      await waitForAnimationsWithTimeout(barEl, { subtree: true, timeoutMs: 220 });
+      if (exitSeq !== dockExitSeq || !barEl.hasAttribute('data-closing')) return;
+      barEl.removeAttribute('data-closing');
     }
-    dockEl.hidden = true;
+    barEl.hidden = true;
     if (typeof onHidden === 'function') {
-      if (canTransitionDisplay() && typeof dockEl.getAnimations === 'function') {
-        await waitForAnimationsWithTimeout(dockEl, { subtree: false, timeoutMs: 500 });
-        if (exitSeq !== dockExitSeq || !dockEl.hidden) return;
-      }
-      if (exitSeq !== dockExitSeq || !dockEl.hidden) return;
       onHidden();
     }
   }
 
   function clearSelectionQueue() {
-    const dockEl = document.getElementById('batchQueueDock');
-    if (dockEl && dockEl.contains(document.activeElement)) {
-      focusActivePanelHeading(activeTabId);
-    }
     selected.edge.clear();
     selected.space.clear();
     selected.bloat.clear();
     selected.performance.clear();
     selected.tweaks.clear();
-    syncWebView2Checkbox();
     renderPerfTab();
     renderEdgeTab();
     renderSpaceTab();
     renderBloatTab();
     renderTweaksTab();
-    updateTelemetryCounters();
+    updateSummaryUI();
   }
 
-  /* Targeted WAAPI Micro-Feedback */
-  function triggerScanPulse() {
-    if (respectReducedMotion()) return;
-    const panel = document.getElementById(activeTabId);
-    if (!panel) return;
-    const targets = panel.querySelectorAll('.hero-deck > *, .metric-cell, .domain-card, .health-chart-card, .setting-group');
-    targets.forEach((el, idx) => {
-      if (idx >= 8 || typeof el.animate !== 'function') return;
-      el.animate(
-        [
-          { opacity: 0.88 },
-          { opacity: 1 }
-        ],
-        {
-          duration: 360,
-          delay: idx * 24,
-          easing: 'cubic-bezier(0.16, 1, 0.3, 1)'
+  function updatePendingBar() {
+    const { totalCount, totalBytes } = getTotalSelectionStats();
+    const dockEl = document.getElementById('batchQueueDock');
+    const countEl = document.getElementById('dockSummaryCount');
+    const sepEl = document.getElementById('dockSummarySep');
+    const sizeEl = document.getElementById('dockSummarySize');
+    const btnExec = document.getElementById('btnExecuteAll');
+    const btnExecText = document.getElementById('btnExecuteText');
+
+    if (btnExec) btnExec.disabled = totalCount === 0;
+    if (btnExecText) btnExecText.textContent = 'Review\u2026';
+
+    const resetCopy = () => {
+      if (countEl) countEl.textContent = '0 changes selected';
+      if (sepEl) sepEl.hidden = true;
+      if (sizeEl) {
+        sizeEl.hidden = true;
+        sizeEl.textContent = '';
+      }
+    };
+
+    if (totalCount > 0) {
+      if (countEl) {
+        countEl.textContent = `${totalCount} change${totalCount === 1 ? '' : 's'} selected`;
+      }
+      if (totalBytes > 0) {
+        if (sepEl) sepEl.hidden = false;
+        if (sizeEl) {
+          sizeEl.hidden = false;
+          sizeEl.textContent = formatBytes(totalBytes);
         }
-      );
-    });
+      } else {
+        if (sepEl) sepEl.hidden = true;
+        if (sizeEl) sizeEl.hidden = true;
+      }
+      showPendingBar(dockEl);
+    } else if (dockEl) {
+      if (dockEl.hidden) resetCopy();
+      else hidePendingBar(dockEl, resetCopy);
+    }
   }
 
-  function triggerFlushPulse() {
-    if (respectReducedMotion()) return;
-    const ramCard = document.getElementById('ovRamCard');
-    const ramBar = document.getElementById('ramBarUsed');
-    const healthRam = document.getElementById('healthRamPct');
-    [ramCard, ramBar, healthRam].forEach((el) => {
-      if (!el || typeof el.animate !== 'function') return;
-      el.animate(
-        [
-          { opacity: 0.55 },
-          { opacity: 1 }
-        ],
-        {
-          duration: 420,
-          easing: 'cubic-bezier(0.16, 1, 0.3, 1)'
-        }
-      );
-    });
-  }
-
-  function setConsoleNavActive(isRunning) {
-    const dot = document.getElementById('consoleNavDot');
-    if (dot) dot.classList.toggle('is-running', Boolean(isRunning));
-  }
-
-  /* Navigation & WAI-ARIA Tablist Support with Directional View Transitions */
+  /* ==========================================================================
+     Navigation & Keyboard Tablist + Directional View Transitions
+     ========================================================================== */
   function applyTabDOM(tabId) {
     activeTabId = tabId;
-    const navList = document.getElementById('mainNavTabs');
     document.querySelectorAll('.nav-tab').forEach((btn) => {
       const isActive = btn.dataset.tab === tabId;
       btn.classList.toggle('active', isActive);
       btn.setAttribute('aria-selected', String(isActive));
       btn.setAttribute('tabindex', isActive ? '0' : '-1');
-      if (isActive && navList && navList.scrollWidth > navList.clientWidth) {
-        btn.scrollIntoView({ block: 'nearest', inline: 'nearest' });
-      }
     });
     document.querySelectorAll('.tab-panel').forEach((panel) => {
       panel.classList.toggle('active', panel.id === tabId);
     });
     const mainPane = document.getElementById('mainPane');
     if (mainPane) mainPane.scrollTop = 0;
-    if (tabId === 'tab-home') {
-      applyStaggerIndices(document.querySelector('.domain-matrix'));
-    }
-    if (tabId === 'tab-health') {
-      renderHealthTab();
-    }
-    if (tabId === 'tab-perf') renderTopRamPills();
+    if (tabId === 'tab-health') renderHealthTab();
     syncHealthStream();
   }
 
@@ -730,9 +687,7 @@
 
     if (tabId === activeTabId) {
       applyTabDOM(tabId);
-      if (focusHeading && seq === activeTransitionSeq && activeTabId === tabId) {
-        focusActivePanelHeading(tabId);
-      }
+      if (focusHeading && seq === activeTransitionSeq) focusActivePanelHeading(tabId);
       return;
     }
 
@@ -750,15 +705,11 @@
           });
         }
         return;
-      } catch (_) {
-        // Fallback when options-object form with types is unsupported
-      }
+      } catch (_) {}
     }
 
     applyTabDOM(tabId);
-    if (focusHeading && seq === activeTransitionSeq && activeTabId === tabId) {
-      focusActivePanelHeading(tabId);
-    }
+    if (focusHeading && seq === activeTransitionSeq) focusActivePanelHeading(tabId);
   }
 
   function initTablistKeyboardNav(tablistEl, tabSelector, getTargetId, activateFn) {
@@ -774,17 +725,11 @@
       const prevKey = isVertical ? 'ArrowUp' : 'ArrowLeft';
 
       let nextIdx = -1;
-      if (e.key === nextKey) {
-        nextIdx = (currentIdx + 1) % tabs.length;
-      } else if (e.key === prevKey) {
-        nextIdx = (currentIdx - 1 + tabs.length) % tabs.length;
-      } else if (e.key === 'Home') {
-        nextIdx = 0;
-      } else if (e.key === 'End') {
-        nextIdx = tabs.length - 1;
-      } else {
-        return;
-      }
+      if (e.key === nextKey) nextIdx = (currentIdx + 1) % tabs.length;
+      else if (e.key === prevKey) nextIdx = (currentIdx - 1 + tabs.length) % tabs.length;
+      else if (e.key === 'Home') nextIdx = 0;
+      else if (e.key === 'End') nextIdx = tabs.length - 1;
+      else return;
 
       e.preventDefault();
       const targetTab = tabs[nextIdx];
@@ -794,7 +739,44 @@
     });
   }
 
-  /* Profile Rendering */
+  /* ==========================================================================
+     Admin Elevation & About Meta
+     ========================================================================== */
+  function syncAdminState(isAdmin) {
+    const adminBadge = document.getElementById('adminBadge');
+    const adminBadgeText = document.getElementById('adminBadgeText');
+    const aboutMeta = document.getElementById('settingsAboutMeta');
+    const settingsElevate = document.getElementById('btnSettingsElevate');
+    const banner = document.getElementById('adminElevationBanner');
+
+    if (isAdmin === null || isAdmin === undefined) return;
+    if (banner) banner.hidden = Boolean(isAdmin);
+
+    if (adminBadge && adminBadgeText) {
+      if (isAdmin) {
+        adminBadge.className = 'admin-link is-admin';
+        adminBadgeText.textContent = 'Administrator';
+        adminBadge.setAttribute('aria-disabled', 'true');
+        adminBadge.title = 'Running with Administrator privileges';
+      } else {
+        adminBadge.className = 'admin-link is-uac';
+        adminBadgeText.textContent = 'Run as administrator';
+        adminBadge.setAttribute('aria-disabled', 'false');
+        adminBadge.title = 'Relaunch WinPurge with Administrator privileges';
+      }
+    }
+
+    if (aboutMeta) {
+      aboutMeta.textContent = `Version 2.0 \u00b7 ${isAdmin ? 'Administrator' : 'Standard user'}`;
+    }
+    if (settingsElevate) {
+      settingsElevate.hidden = Boolean(isAdmin);
+    }
+  }
+
+  /* ==========================================================================
+     Home Summary & Profile Rendering
+     ========================================================================== */
   function buildFallbackBadges(ctx) {
     const badges = [];
     const { hw, h } = ctx;
@@ -804,7 +786,6 @@
     if (hw.gpu?.isDiscrete) badges.push('Discrete GPU');
     else if (hw.gpu && hw.gpu.isDiscrete === false) badges.push('Integrated GPU');
     if (hw.storage?.osBusType) badges.push(hw.storage.osBusType);
-    else if (hw.storage?.osMediaType) badges.push(hw.storage.osMediaType);
     if (h.os?.powerPlan) badges.push(h.os.powerPlan);
     return badges.slice(0, 5);
   }
@@ -814,699 +795,463 @@
     const ctx = getHardwareContext();
     const profile = scanData.profile || null;
 
-    const profileTitle = profile?.name || `${ctx.cpuShort} · ${ctx.gpuShort}`;
+    const pcTitle = profile?.name || `${ctx.hw?.formFactor || 'PC'} \u00b7 ${ctx.gpuShort}`;
     const profileTagline = profile?.tagline ||
-      `Tailored to ${ctx.cpuShort}, ${ctx.gpuShort}, ${ctx.ramLabel}, and ${ctx.diskShort}.`;
+      `Matched to ${ctx.cpuShort}, ${ctx.gpuShort}, and ${ctx.diskShort}.`;
     const badges = Array.isArray(profile?.badges) && profile.badges.length
       ? profile.badges
       : buildFallbackBadges(ctx);
     const decisions = Array.isArray(profile?.decisions) ? profile.decisions : [];
-
-    const sideBadge = document.getElementById('sideProfileBadge');
-    if (sideBadge) {
-      sideBadge.textContent = profile?.name || 'Adaptive Profile';
-      sideBadge.title = `${profile?.name || 'Adaptive Profile'} — ${profileTagline}`;
-    }
+    const trayBloat = Array.isArray(ctx.hw.detectedTrayBloat) ? ctx.hw.detectedTrayBloat : [];
 
     const nameEl = document.getElementById('profileName');
     const tagEl = document.getElementById('profileTagline');
     const badgesEl = document.getElementById('profileBadges');
     const previewEl = document.getElementById('profileDecisionsPreview');
 
-    if (nameEl) nameEl.textContent = profileTitle;
+    if (nameEl) nameEl.textContent = pcTitle;
     if (tagEl) tagEl.textContent = profileTagline;
     if (badgesEl) {
-      badgesEl.innerHTML = badges
-        .map((b) => `<span class="tag-badge">${escapeHtml(b)}</span>`)
-        .join('');
-    }
-    if (previewEl) {
-      if (decisions.length > 0) {
-        previewEl.innerHTML = decisions
-          .slice(0, 5)
-          .map((d) => `
-            <span class="profile-chip" title="${escapeHtml(d.reason || '')}">
-              <strong>${escapeHtml(d.area)}:</strong> ${escapeHtml(d.choice)}
-            </span>
-          `)
-          .join('');
+      if (badges.length) {
+        badgesEl.hidden = false;
+        badgesEl.textContent = badges.join(' \u00b7 ');
       } else {
-        previewEl.innerHTML = '';
+        badgesEl.hidden = true;
+        badgesEl.textContent = '';
       }
     }
 
-    const summaryMeta = document.getElementById('healthProfileSummaryMeta');
-    const decisionsBody = document.getElementById('healthProfileDecisions');
-    const trayBloat = Array.isArray(ctx.hw.detectedTrayBloat) ? ctx.hw.detectedTrayBloat : [];
-
-    if (summaryMeta) {
-      summaryMeta.textContent = decisions.length
-        ? `${decisions.length} hardware rule${decisions.length === 1 ? '' : 's'}`
-        : profileTitle;
-    }
-
-    if (decisionsBody) {
-      if (decisions.length === 0 && trayBloat.length === 0) {
-        decisionsBody.innerHTML = '<p class="section-hint">Standard hardware scan defaults applied.</p>';
-      } else {
-        const rows = decisions.map((d) => `
-          <div class="profile-decision-row">
-            <span class="profile-decision-area">${escapeHtml(d.area)}</span>
-            <span class="tag-badge tag-ok profile-decision-choice">${escapeHtml(d.choice)}</span>
-            <span class="profile-decision-reason">${escapeHtml(d.reason || '')}</span>
+    if (previewEl) {
+      const rows = decisions.map((d) => `
+        <div class="decision-row">
+          <span class="decision-area">${escapeHtml(d.area)}</span>
+          <span class="decision-choice">${escapeHtml(d.choice)}</span>
+          <span class="decision-reason">${escapeHtml(d.reason || '')}</span>
+        </div>
+      `);
+      if (trayBloat.length > 0) {
+        rows.push(`
+          <div class="decision-row">
+            <span class="decision-area">Tray / OEM</span>
+            <span class="decision-choice">${trayBloat.length} detected</span>
+            <span class="decision-reason">${escapeHtml(trayBloat.join(', '))}</span>
           </div>
         `);
-        if (trayBloat.length > 0) {
-          rows.push(`
-            <div class="profile-decision-row">
-              <span class="profile-decision-area">Tray / OEM Bloat</span>
-              <span class="tag-badge tag-warn profile-decision-choice">${trayBloat.length} detected</span>
-              <span class="profile-decision-reason">${escapeHtml(trayBloat.join(', '))}</span>
-            </div>
-          `);
-        }
-        decisionsBody.innerHTML = rows.join('');
       }
-    }
-
-    const perfNote = document.getElementById('perfProfileNote');
-    if (perfNote) {
-      const recCount = (scanData.performance || []).filter((p) => p.recommended).length;
-      perfNote.hidden = false;
-      perfNote.innerHTML = `
-        <span>Profile: <strong>${escapeHtml(profileTitle)}</strong> — ${escapeHtml(profileTagline)}</span>
-        <span class="tag-badge">${recCount} recommended</span>
-      `;
+      previewEl.innerHTML = rows.length
+        ? rows.join('')
+        : '<div class="caption-text">Standard hardware defaults applied.</div>';
     }
   }
 
-  /* Admin Elevation Banner & Topbar Privilege Pill */
-  function syncAdminBadgeState(isAdmin) {
-    const adminBadge = document.getElementById('adminBadge');
-    const adminBadgeText = document.getElementById('adminBadgeText');
-    if (!adminBadge || !adminBadgeText || isAdmin === null || isAdmin === undefined) return;
-    if (isAdmin) {
-      adminBadge.className = 'privilege-pill is-admin';
-      adminBadgeText.textContent = 'Admin';
-      adminBadge.setAttribute('aria-disabled', 'true');
-      adminBadge.title = 'Running with Administrator privileges';
+  function setAreaMeta(el, countText, isDone) {
+    if (!el) return;
+    if (isDone) {
+      el.innerHTML = `${CHECK_SVG}<span>Done</span>`;
     } else {
-      adminBadge.className = 'privilege-pill is-uac';
-      adminBadgeText.textContent = 'UAC Ready';
-      adminBadge.setAttribute('aria-disabled', 'false');
-      adminBadge.title = 'Click to elevate WinPurge as Administrator';
+      el.textContent = countText;
     }
   }
 
-  function updateAdminBanner(isAdmin) {
-    const banner = document.getElementById('adminElevationBanner');
-    if (isAdmin === null || isAdmin === undefined) return;
-    if (banner) banner.hidden = Boolean(isAdmin);
-    syncAdminBadgeState(isAdmin);
+  function setStatBar(barEl, pct, isAccent) {
+    if (!barEl) return;
+    const clamped = Math.min(100, Math.max(0, Number(pct) || 0));
+    barEl.style.setProperty('--pct', `${clamped}%`);
+    barEl.classList.toggle('is-accent', Boolean(isAccent));
   }
 
-  function updateTweaksRailBadge() {
-    const badge = document.getElementById('navBadgeTweaks');
-    if (!badge || !scanData) return;
-    const tweaks = scanData.tweaks || [];
-    if (tweaks.length === 0) {
-      badge.textContent = '0/0';
-      return;
-    }
-    const appliedCount = tweaks.filter((t) => t.applied).length;
-    badge.textContent = `${appliedCount}/${tweaks.length}`;
-  }
-
-  /* Live Sensor & Overview Updates */
-  function updateLiveStripOnly(frame) {
-    if (!frame) return;
-    const cpuLoad = Math.min(100, Math.max(0, Math.round(Number(frame.cpu?.loadPct) || 0)));
-    const gpuMetrics = resolveGpuMetrics(frame.gpu, scanData?.hardware?.gpu);
-    const ramPct = Math.min(100, Math.max(0, Math.round(Number(frame.memory?.usedPct) || 0)));
-
-    const elCpu = document.getElementById('sideLiveCpu');
-    const elGpu = document.getElementById('sideLiveGpu');
-    const elRam = document.getElementById('sideLiveRam');
-    const elHealth = document.getElementById('topLiveHealth');
-    if (elCpu) elCpu.textContent = `${cpuLoad}%`;
-    if (elGpu) {
-      if (gpuMetrics.tempC !== null) elGpu.textContent = `${Math.round(gpuMetrics.tempC)}°C`;
-      else if (gpuMetrics.loadPct !== null) elGpu.textContent = `${Math.round(gpuMetrics.loadPct)}%`;
-      else elGpu.textContent = 'WDDM';
-    }
-    if (elRam) elRam.textContent = `${ramPct}%`;
-    const liveHealth = typeof frame.overallScore === 'number'
-      ? frame.overallScore
-      : (typeof scanData?.health?.overallScore === 'number' ? scanData.health.overallScore : null);
-    if (elHealth && liveHealth !== null) elHealth.textContent = `${Math.round(liveHealth)}%`;
-  }
-
-  function updateTelemetryCounters() {
+  function updateSummaryUI() {
     if (!scanData) return;
-
     const ctx = getHardwareContext();
     const { sys, hw, h } = ctx;
 
-    const hwCpuEl = document.getElementById('hwCpuShort');
-    if (hwCpuEl) {
-      hwCpuEl.textContent = ctx.cpuShort;
-      hwCpuEl.title = ctx.cpuShort;
-    }
-    const hwGpuEl = document.getElementById('hwGpuShort');
-    if (hwGpuEl) {
-      hwGpuEl.textContent = ctx.gpuShort;
-      hwGpuEl.title = ctx.gpuShort;
-    }
-    const hwRamEl = document.getElementById('hwRamShort');
-    if (hwRamEl) {
-      const compactRam = ctx.ramLabel.length > 18
-        ? ctx.ramLabel.replace(/\s*\([^)]*\)/g, '').trim()
-        : ctx.ramLabel;
-      hwRamEl.textContent = compactRam;
-      hwRamEl.title = ctx.ramLabel;
-    }
-    const hwDiskEl = document.getElementById('hwDiskShort');
-    if (hwDiskEl) {
-      const compactDisk = formatCompactDisk(ctx.diskRaw);
-      hwDiskEl.textContent = compactDisk;
-      hwDiskEl.title = ctx.diskRaw || compactDisk;
-    }
-    const hwBoardEl = document.getElementById('hwBoardShort');
-    if (hwBoardEl) {
-      hwBoardEl.textContent = ctx.boardShort;
-      hwBoardEl.title = ctx.boardShort;
-    }
+    // Hardware specs inside "This PC" expander
+    const hwMap = {
+      hwCpuShort: [ctx.cpuShort, ctx.cpuShort],
+      hwGpuShort: [ctx.gpuShort, ctx.gpuShort],
+      hwRamShort: [
+        ctx.ramLabel.length > 24 ? ctx.ramLabel.replace(/\s*\([^)]*\)/g, '').trim() : ctx.ramLabel,
+        ctx.ramLabel
+      ],
+      hwDiskShort: [ctx.diskShort, ctx.diskRaw || ctx.diskShort],
+      hwBoardShort: [ctx.boardShort, ctx.boardShort],
+      hwNetShort: [shortNicName(ctx.netAdapter), ctx.netAdapter]
+    };
+    Object.entries(hwMap).forEach(([id, [val, tip]]) => {
+      const el = document.getElementById(id);
+      if (el) {
+        el.textContent = val;
+        el.title = tip;
+      }
+    });
 
-    document.getElementById('sysOsLabel').textContent =
-      `${ctx.osName} (Build ${ctx.osBuild}) • ${ctx.boardShort}`;
+    // Single hardware summary line on Home header
+    const sysOsLabel = document.getElementById('sysOsLabel');
+    if (sysOsLabel) {
+      const ramPart = ctx.ramTotalGB > 0 ? `${ctx.ramTotalGB} GB` : '';
+      sysOsLabel.textContent = [ctx.osName, ctx.cpuShort, ctx.gpuShort, ramPart].filter(Boolean).join(' \u00b7 ');
+    }
 
     if (typeof sys.isAdmin === 'boolean') {
       serverIsAdmin = sys.isAdmin;
-      updateAdminBanner(sys.isAdmin);
-    } else {
-      syncAdminBadgeState(sys.isAdmin);
+      syncAdminState(sys.isAdmin);
     }
 
-    // Live CPU & GPU & RAM metrics for sidebar strip and 4-column Overview strip
+    // Live metrics on Home "Right now" strip
     const cpuLoad = Math.min(100, Math.max(0, Math.round(Number(h.cpu?.loadPct) || 0)));
-    const cpuCores = hw.cpu?.cores || h.cpu?.cores;
-    const cpuThreads = hw.cpu?.threads || h.cpu?.threadCount || h.cpu?.threads;
     const cpuClock = h.cpu?.clockMHz || hw.cpu?.maxClockMHz || h.cpu?.maxClockMHz;
     const gpuMetrics = resolveGpuMetrics(h.gpu, hw.gpu);
-
     const ramTotalMB = Number(h.memory?.totalMB || sys.ramTotalMB) || 0;
     const ramUsedMB = Number(h.memory?.usedMB ?? sys.ramUsedMB) || 0;
     const ramPct = ramTotalMB > 0
       ? Math.min(100, Math.max(0, Math.round((ramUsedMB / ramTotalMB) * 100)))
       : 0;
-
-    // Sidebar 3-cell live strip
-    const sideCpu = document.getElementById('sideLiveCpu');
-    const sideGpu = document.getElementById('sideLiveGpu');
-    const sideRam = document.getElementById('sideLiveRam');
-    if (sideCpu) sideCpu.textContent = `${cpuLoad}%`;
-    if (sideGpu) {
-      if (gpuMetrics.tempC !== null) sideGpu.textContent = `${Math.round(gpuMetrics.tempC)}°C`;
-      else if (gpuMetrics.loadPct !== null) sideGpu.textContent = `${Math.round(gpuMetrics.loadPct)}%`;
-      else sideGpu.textContent = 'WDDM';
-    }
-    if (sideRam) sideRam.textContent = `${ramPct}%`;
-
-    // Overview Cell 1: CPU & Load
-    document.getElementById('ovCpuVal').textContent = `${cpuLoad}%`;
-    document.getElementById('ovCpuBar').style.setProperty('--cpu-pct', `${Math.max(2, cpuLoad)}%`);
-    const cpuParts = [ctx.cpuShort];
-    if (cpuCores && cpuThreads) cpuParts.push(`${cpuCores}C/${cpuThreads}T`);
-    if (cpuClock) cpuParts.push(`${cpuClock} MHz`);
-    document.getElementById('ovCpuSub').textContent = cpuParts.join(' · ');
-
-    // Overview Cell 2: GPU & Temp
-    const ovGpuVal = document.getElementById('ovGpuVal');
-    const ovGpuBar = document.getElementById('ovGpuBar');
-    const ovGpuSub = document.getElementById('ovGpuSub');
-    if (gpuMetrics.tempC !== null) {
-      ovGpuVal.textContent = `${gpuMetrics.tempC.toFixed(0)}°C`;
-      const barPct = gpuMetrics.loadPct !== null ? gpuMetrics.loadPct : Math.min(100, gpuMetrics.tempC);
-      ovGpuBar.style.setProperty('--gpu-pct', `${Math.max(3, barPct)}%`);
-    } else if (gpuMetrics.loadPct !== null) {
-      ovGpuVal.textContent = `${Math.round(gpuMetrics.loadPct)}%`;
-      ovGpuBar.style.setProperty('--gpu-pct', `${Math.max(3, gpuMetrics.loadPct)}%`);
-    } else {
-      ovGpuVal.textContent = 'Active';
-      ovGpuBar.style.setProperty('--gpu-pct', '0%');
-    }
-    const vramSummary = gpuMetrics.vramTotalMB
-      ? (gpuMetrics.vramUsedMB !== null
-        ? `${formatMB(gpuMetrics.vramUsedMB)}/${formatMB(gpuMetrics.vramTotalMB)}`
-        : `${formatMB(gpuMetrics.vramTotalMB)} VRAM`)
-      : '';
-    const gpuSubParts = [];
-    if (gpuMetrics.loadPct !== null) gpuSubParts.push(`${Math.round(gpuMetrics.loadPct)}% load`);
-    gpuSubParts.push(ctx.gpuShort);
-    if (vramSummary) gpuSubParts.push(vramSummary);
-    ovGpuSub.textContent = gpuSubParts.join(' · ');
-
-    // Selection sizes
-    let edgeSelectedBytes = 0;
-    let edgeTotalBytes = 0;
-    let edgeInstalledCount = 0;
-    (scanData.edge?.components || []).forEach((c) => {
-      const sz = Number(c.size) || 0;
-      edgeTotalBytes += sz;
-      if (c.installed) edgeInstalledCount++;
-      if (selected.edge.has(c.id)) edgeSelectedBytes += sz;
-    });
-
-    let spaceSelectedBytes = 0;
-    let spaceTotalBytes = 0;
-    (scanData.space || []).forEach((s) => {
-      const sz = Number(s.size) || 0;
-      spaceTotalBytes += sz;
-      if (selected.space.has(s.id)) spaceSelectedBytes += sz;
-    });
-
-    let bloatSelectedBytes = 0;
-    let bloatInstalledCount = 0;
-    let bloatRecCount = 0;
-    let bloatRecBytes = 0;
-    (scanData.bloat || []).forEach((b) => {
-      const sz = Number(b.size) || 0;
-      if (b.installed) {
-        bloatInstalledCount++;
-        if (b.recommended) {
-          bloatRecCount++;
-          bloatRecBytes += sz;
-        }
-      }
-      if (selected.bloat.has(b.id)) bloatSelectedBytes += sz;
-    });
-
-    const totalReclaimBytes = edgeSelectedBytes + spaceSelectedBytes + bloatSelectedBytes;
-    const totalSelectedItems =
-      selected.edge.size +
-      selected.space.size +
-      selected.bloat.size +
-      selected.performance.size +
-      selected.tweaks.size;
-
-    const diskTotal = Number(h.storage?.totalBytes || sys.diskTotal) || 1;
-    const diskFree = Number(h.storage?.freeBytes ?? sys.diskFree) || 0;
-    const diskUsed = Math.max(0, diskTotal - diskFree);
-    const diskUsedPct = Math.min(100, Math.max(0, (diskUsed / diskTotal) * 100));
-    const reclaimPct = Math.min(100, (totalReclaimBytes / diskTotal) * 100);
-    const usedAfterPct = Math.max(0, ((diskUsed - totalReclaimBytes) / diskTotal) * 100);
-
-    const ovDiskVal = document.getElementById('ovDiskVal');
-    const ovDiskBar = document.getElementById('ovDiskBar');
-    const ovDiskSub = document.getElementById('ovDiskSub');
-    if (ovDiskVal) ovDiskVal.textContent = formatBytes(diskFree);
-    if (ovDiskBar) ovDiskBar.style.setProperty('--used-pct', `${diskUsedPct.toFixed(1)}%`);
-    if (ovDiskSub) ovDiskSub.textContent = `Free · ${Math.round(diskUsedPct)}% used · ${ctx.diskShort}`;
-
-    document.getElementById('totalReclaimValue').textContent = formatBytes(totalReclaimBytes);
-    document.getElementById('diskBarUsed').style.setProperty('--used-pct', `${usedAfterPct.toFixed(1)}%`);
-    document.getElementById('diskBarReclaim').style.setProperty('--reclaim-pct', `${reclaimPct.toFixed(1)}%`);
-    document.getElementById('diskSummarySub').textContent =
-      `${formatBytes(diskFree)} free of ${formatBytes(diskTotal)} (${formatBytes(diskFree + totalReclaimBytes)} after)`;
-
-    // Overview Cell 3: Memory
-    document.getElementById('ramRatioText').textContent = ramTotalMB > 0
-      ? `${(ramUsedMB / 1024).toFixed(1)} / ${(ramTotalMB / 1024).toFixed(1)} GB`
-      : '-- / -- GB';
-    document.getElementById('ramBarUsed').style.setProperty('--ram-pct', `${Math.max(4, ramPct).toFixed(1)}%`);
-    const procCount = h.cpu?.processCount || sys.processCount || '--';
-    document.getElementById('ramSummarySub').textContent = `${procCount} procs · ${ramPct}%`;
-
-    const unappliedRecPerf = (scanData.performance || []).filter((p) => p.recommended && !p.applied).length;
-    const healthScore = typeof sys.healthScore === 'number' ? sys.healthScore : 50;
     const overallHealthScore =
       scanData.health && typeof scanData.health.overallScore === 'number'
-        ? scanData.health.overallScore
-        : healthScore;
+        ? Math.round(scanData.health.overallScore)
+        : (typeof sys.healthScore === 'number' ? Math.round(sys.healthScore) : 50);
 
-    document.getElementById('healthScoreText').textContent = `${overallHealthScore}%`;
-    document.getElementById('healthBarScore').style.setProperty('--health-pct', `${Math.min(100, Math.max(0, overallHealthScore))}%`);
-    document.getElementById('healthDetailText').textContent =
-      `Opt ${healthScore}% · ${unappliedRecPerf} boost${unappliedRecPerf === 1 ? '' : 's'} ready`;
-    document.getElementById('navBadgeHealth').textContent = `${overallHealthScore}%`;
-    const topLiveHealth = document.getElementById('topLiveHealth');
-    if (topLiveHealth) topLiveHealth.textContent = `${overallHealthScore}%`;
-    patchOverallGauge(document.getElementById('homeHeroGauge'), overallHealthScore, { size: 'compact' });
+    const ovCpuVal = document.getElementById('ovCpuVal');
+    const ovCpuSub = document.getElementById('ovCpuSub');
+    if (ovCpuVal) ovCpuVal.textContent = `${cpuLoad}%`;
+    if (ovCpuSub) ovCpuSub.textContent = cpuClock ? `${cpuClock} MHz` : `${hw.cpu?.cores || '--'} cores`;
+    setStatBar(document.getElementById('ovCpuBar'), cpuLoad, cpuLoad >= 85);
 
-    document.getElementById('overviewSelectionHint').textContent =
-      `${totalSelectedItems} items queued (${formatBytes(totalReclaimBytes)})`;
-
-    document.getElementById('homePerfSub').textContent =
-      unappliedRecPerf > 0
-        ? `Applies ${unappliedRecPerf} profile-matched optimizations for ${ctx.cpuShort}, ${ctx.gpuShort}, ${ctx.ramLabel}, ${formatCompactDisk(ctx.diskRaw)}, and ${shortNicName(ctx.netAdapter)}.`
-        : 'All recommended hardware & efficiency settings for this profile are active.';
-
-    const includeWebView2 = Boolean(document.getElementById('chkHomeIncludeWebView2')?.checked);
-    let targetEdgeBytes = 0;
-    (scanData.edge?.components || []).forEach((c) => {
-      if (!c.installed) return;
-      if (c.id === 'edge-webview2' ? includeWebView2 : c.recommended) {
-        targetEdgeBytes += Number(c.size) || 0;
-      }
-    });
-
-    document.getElementById('homeEdgeSub').textContent =
-      edgeInstalledCount > 0
-        ? `${formatBytes(edgeTotalBytes)} found across Edge, EdgeCore, and background services.`
-        : 'Microsoft Edge binaries are removed and Windows Update is locked.';
-
-    const btnRemoveEdge = document.getElementById('btnOneClickRemoveEdge');
-    document.getElementById('btnOneClickRemoveEdgeText').textContent =
-      targetEdgeBytes > 0 ? `Remove Edge (${formatBytes(targetEdgeBytes)})` : 'Remove Edge';
-    if (btnRemoveEdge) btnRemoveEdge.disabled = edgeInstalledCount === 0;
-
-    document.getElementById('homeSpaceSub').textContent =
-      spaceTotalBytes > 0
-        ? `${formatBytes(spaceTotalBytes)} found across shader caches, Windows Update downloads, and temp folders.`
-        : 'All tracked cache folders are clean.';
-
-    const btnCleanSpace = document.getElementById('btnOneClickCleanSpace');
-    document.getElementById('btnOneClickCleanSpaceText').textContent =
-      spaceTotalBytes > 0 ? `Clean Junk (${formatBytes(spaceTotalBytes)})` : 'Clean Junk';
-    if (btnCleanSpace) btnCleanSpace.disabled = spaceTotalBytes <= 0;
-
-    document.getElementById('homeBloatSub').textContent =
-      bloatRecCount > 0
-        ? `${bloatRecCount} removable slop packages (${formatBytes(bloatRecBytes)}) found on this PC.`
-        : 'No recommended bloatware packages remain installed.';
-
-    const btnRemoveBloat = document.getElementById('btnOneClickRemoveBloat');
-    document.getElementById('btnOneClickRemoveBloatText').textContent =
-      bloatRecCount > 0 ? `Remove Slop (${bloatRecCount})` : 'Remove Slop';
-    if (btnRemoveBloat) btnRemoveBloat.disabled = bloatRecCount === 0;
-
-    // Sidebar rail badges
-    const navBadgePerf = document.getElementById('navBadgePerf');
-    if (navBadgePerf) navBadgePerf.textContent = unappliedRecPerf > 0 ? `${unappliedRecPerf}` : 'OK';
-    const navBadgeEdge = document.getElementById('navBadgeEdge');
-    if (navBadgeEdge) navBadgeEdge.textContent = formatBytes(edgeTotalBytes);
-    const navBadgeSpace = document.getElementById('navBadgeSpace');
-    if (navBadgeSpace) navBadgeSpace.textContent = formatBytes(spaceTotalBytes);
-    const navBadgeBloat = document.getElementById('navBadgeBloat');
-    if (navBadgeBloat) navBadgeBloat.textContent = `${bloatInstalledCount}`;
-    updateTweaksRailBadge();
-
-    // Contextual Staging Queue Dock
-    const activeModules = [
-      selected.edge.size,
-      selected.space.size,
-      selected.bloat.size,
-      selected.performance.size,
-      selected.tweaks.size
-    ].filter((n) => n > 0).length;
-
-    const isDryRun = Boolean(document.getElementById('chkDryRun')?.checked);
-    const dockEl = document.getElementById('batchQueueDock');
-    const summaryCountEl = document.getElementById('dockSummaryCount');
-    const summarySizeEl = document.getElementById('dockSummarySize');
-    const resetDockSummary = () => {
-      if (summaryCountEl) summaryCountEl.textContent = '0 selected';
-      if (summarySizeEl) summarySizeEl.textContent = '0.00 GB to free';
-    };
-
-    const btnExec = document.getElementById('btnExecuteAll');
-    const btnExecText = document.getElementById('btnExecuteText');
-    if (btnExec) btnExec.disabled = totalSelectedItems === 0;
-    if (btnExecText) btnExecText.textContent = isDryRun ? 'Simulate Selected' : 'Run Selected';
-
-    if (totalSelectedItems > 0) {
-      if (summaryCountEl) {
-        summaryCountEl.textContent = `${totalSelectedItems} staged across ${activeModules} module${activeModules === 1 ? '' : 's'}`;
-      }
-      if (summarySizeEl) {
-        summarySizeEl.textContent = `${formatBytes(totalReclaimBytes)} to reclaim`;
-      }
-      if (dockEl) {
-        const wasHidden = dockEl.hidden;
-        showDock(dockEl);
-        if (!wasHidden && lastDockCount !== totalSelectedItems && !respectReducedMotion() && typeof summaryCountEl?.animate === 'function') {
-          summaryCountEl.animate(
-            [
-              { transform: 'scale(1.06)', opacity: 0.78 },
-              { transform: 'scale(1)', opacity: 1 }
-            ],
-            { duration: 220, easing: 'cubic-bezier(0.16, 1, 0.3, 1)' }
-          );
-        }
-      }
-    } else if (dockEl) {
-      if (dockEl.hidden) {
-        resetDockSummary();
-      } else {
-        hideDock(dockEl, resetDockSummary);
-      }
-    } else {
-      resetDockSummary();
+    const ramRatioText = document.getElementById('ramRatioText');
+    const ramSummarySub = document.getElementById('ramSummarySub');
+    if (ramRatioText) {
+      ramRatioText.textContent = `${ramPct}%`;
     }
-    lastDockCount = totalSelectedItems;
+    if (ramSummarySub) {
+      ramSummarySub.textContent = ramTotalMB > 0
+        ? `${(ramUsedMB / 1024).toFixed(1)} of ${(ramTotalMB / 1024).toFixed(1)} GB`
+        : '--';
+    }
+    setStatBar(document.getElementById('ramBarUsed'), ramPct, ramPct >= 85);
+
+    const ovGpuVal = document.getElementById('ovGpuVal');
+    const ovGpuSub = document.getElementById('ovGpuSub');
+    const gpuBarPct = gpuMetrics.loadPct !== null ? gpuMetrics.loadPct : (gpuMetrics.tempC !== null ? gpuMetrics.tempC : 0);
+    if (ovGpuVal) {
+      if (gpuMetrics.tempC !== null) ovGpuVal.textContent = `${Math.round(gpuMetrics.tempC)}\u00b0C`;
+      else if (gpuMetrics.loadPct !== null) ovGpuVal.textContent = `${Math.round(gpuMetrics.loadPct)}%`;
+      else ovGpuVal.textContent = 'Active';
+    }
+    if (ovGpuSub) {
+      ovGpuSub.textContent = gpuMetrics.tempC !== null && gpuMetrics.loadPct !== null
+        ? `${Math.round(gpuMetrics.loadPct)}% load`
+        : (gpuMetrics.isPdh ? 'Windows PDH' : 'WDDM');
+    }
+    setStatBar(document.getElementById('ovGpuBar'), gpuBarPct, gpuBarPct >= 85);
+
+    const healthScoreText = document.getElementById('healthScoreText');
+    const healthDetailText = document.getElementById('healthDetailText');
+    if (healthScoreText) healthScoreText.textContent = `${overallHealthScore}`;
+    if (healthDetailText) {
+      healthDetailText.textContent = overallHealthScore >= 80 ? 'Good' : (overallHealthScore >= 60 ? 'Fair' : 'Needs attention');
+    }
+    setStatBar(document.getElementById('healthBarScore'), overallHealthScore, overallHealthScore < 60);
+
+    // Recommended plan counts (drives Home Status hero + area rows + nav counts)
+    const recPerf = (scanData.performance || []).filter((p) => p.recommended && !p.applied);
+    const totalTweaks = (scanData.tweaks || []).length;
+    const appliedTweaks = (scanData.tweaks || []).filter((t) => t.applied).length;
+    const recTweaks = (scanData.tweaks || []).filter((t) => t.recommended !== false && !t.applied);
+    const bloatInstalled = (scanData.bloat || []).filter((b) => b.installed);
+    const recBloat = bloatInstalled.filter((b) => b.recommended);
+    const recBloatBytes = recBloat.reduce((sum, b) => sum + (Number(b.size) || 0), 0);
+    const spaceItems = (scanData.space || []).filter((s) => (Number(s.size) || 0) > 0);
+    const recSpace = spaceItems.filter((s) => s.recommended);
+    const recSpaceBytes = recSpace.reduce((sum, s) => sum + (Number(s.size) || 0), 0);
+    const spaceTotalBytes = spaceItems.reduce((sum, s) => sum + (Number(s.size) || 0), 0);
+    const edgeInstalled = (scanData.edge?.components || []).filter((c) => c.installed);
+    const recEdge = edgeInstalled.filter((c) => c.recommended);
+    const recEdgeBytes = recEdge.reduce((sum, c) => sum + (Number(c.size) || 0), 0);
+
+    const recCount = recPerf.length + recTweaks.length + recBloat.length + recSpace.length + recEdge.length;
+    const recBytes = recBloatBytes + recSpaceBytes + recEdgeBytes;
+
+    // Status hero
+    const statusTitle = document.getElementById('homeStatusTitle');
+    const statusDesc = document.getElementById('homeStatusDesc');
+    const btnOpt = document.getElementById('btnOptimizeEverythingNow');
+    if (statusTitle && statusDesc) {
+      if (recCount > 0) {
+        statusTitle.textContent = `${recCount} improvement${recCount === 1 ? '' : 's'} available`;
+        const freePart = recBytes > 0 ? `Frees about ${formatBytes(recBytes)} and tunes this PC.` : 'Applies recommended tuning and privacy settings.';
+        statusDesc.textContent = `${freePart} Nothing changes until you review it.`;
+      } else {
+        statusTitle.textContent = 'Your PC is optimized';
+        statusDesc.textContent = 'All recommended tweaks, cleanups, and removals are complete.';
+      }
+    }
+    if (btnOpt) btnOpt.disabled = false;
+
+    // Area rows
+    const homePerfSub = document.getElementById('homePerfSub');
+    if (homePerfSub) {
+      homePerfSub.textContent = recPerf.length > 0
+        ? `${recPerf.length} tweak${recPerf.length === 1 ? '' : 's'} for your hardware`
+        : 'All recommended tuning applied';
+    }
+    setAreaMeta(document.getElementById('homePerfCount'), `${recPerf.length}`, recPerf.length === 0);
+
+    const homeBloatSub = document.getElementById('homeBloatSub');
+    if (homeBloatSub) {
+      homeBloatSub.textContent = recBloat.length > 0
+        ? `${recBloat.length} preinstalled app${recBloat.length === 1 ? '' : 's'}${recBloatBytes > 0 ? ` \u00b7 ${formatBytes(recBloatBytes)}` : ''}`
+        : 'No recommended apps remaining';
+    }
+    setAreaMeta(document.getElementById('homeBloatCount'), `${recBloat.length}`, recBloat.length === 0);
+
+    const homeSpaceSub = document.getElementById('homeSpaceSub');
+    if (homeSpaceSub) {
+      homeSpaceSub.textContent = spaceTotalBytes > 0
+        ? `${formatBytes(spaceTotalBytes)} of caches`
+        : 'All tracked caches are clean';
+    }
+    setAreaMeta(document.getElementById('homeSpaceCount'), formatBytes(spaceTotalBytes), spaceTotalBytes <= 0);
+
+    const homeEdgeSub = document.getElementById('homeEdgeSub');
+    if (homeEdgeSub) {
+      homeEdgeSub.textContent = edgeInstalled.length > 0
+        ? `Installed \u00b7 ${recEdgeBytes > 0 ? `${formatBytes(recEdgeBytes)} removable` : 'can be removed'}`
+        : 'Already removed';
+    }
+    setAreaMeta(document.getElementById('homeEdgeCount'), recEdge.length > 0 ? `${recEdge.length}` : '', edgeInstalled.length === 0);
+
+    const homeTweaksSub = document.getElementById('homeTweaksSub');
+    if (homeTweaksSub) {
+      homeTweaksSub.textContent = `${appliedTweaks} of ${totalTweaks} applied`;
+    }
+    setAreaMeta(document.getElementById('homeTweaksCount'), `${recTweaks.length}`, recTweaks.length === 0);
+
+    // Storage page total line
+    const spaceTotalLine = document.getElementById('spaceTotalLine');
+    if (spaceTotalLine) {
+      spaceTotalLine.textContent = spaceTotalBytes > 0
+        ? `${formatBytes(spaceTotalBytes)} can be freed`
+        : 'All tracked caches are clean';
+    }
+
+    // Left nav plain counts
+    const setNavCount = (id, text) => {
+      const el = document.getElementById(id);
+      if (el) el.textContent = text;
+    };
+    setNavCount('navBadgeHealth', `${overallHealthScore}`);
+    setNavCount('navBadgePerf', recPerf.length > 0 ? `${recPerf.length}` : '');
+    setNavCount('navBadgeTweaks', totalTweaks > 0 ? `${appliedTweaks}/${totalTweaks}` : '');
+    setNavCount('navBadgeBloat', bloatInstalled.length > 0 ? `${bloatInstalled.length}` : '');
+    setNavCount('navBadgeEdge', recEdgeBytes > 0 ? formatBytes(recEdgeBytes) : '');
+    setNavCount('navBadgeSpace', spaceTotalBytes > 0 ? formatBytes(spaceTotalBytes) : '');
+
+    updatePendingBar();
   }
 
-  /* Toggle Row Binding (Zero Double-Toggle) */
-  function bindRowToggle(row, targetSet, itemId) {
-    const chk = row.querySelector('input[type="checkbox"]');
-    if (!chk) return;
-    syncSwitchControl(chk);
+  /* ==========================================================================
+     Customize Pages: Settings Cards, Expanders, Switches & Checkboxes
+     ========================================================================== */
+  function bindCardToggle(headEl, inputEl, targetSet, itemId, { syncSwitch = false } = {}) {
+    if (!headEl || !inputEl) return;
+    if (syncSwitch) syncSwitchStateLabel(inputEl);
 
     const applyState = (checked) => {
       if (checked) targetSet.add(itemId);
       else targetSet.delete(itemId);
-      if (!supportsHasSelector) {
-        row.classList.toggle('is-selected', checked);
-      }
-      if (!hasNativeSwitch) {
-        chk.setAttribute('aria-checked', String(checked));
-      }
-      if (targetSet === selected.edge && itemId === 'edge-webview2') {
-        syncWebView2Checkbox();
-      }
-      updateTelemetryCounters();
+      if (syncSwitch) syncSwitchStateLabel(inputEl);
+      updatePendingBar();
     };
 
-    if (!supportsHasSelector && chk.checked) {
-      row.classList.add('is-selected');
-    }
+    inputEl.addEventListener('change', () => applyState(inputEl.checked));
 
-    chk.addEventListener('change', () => {
-      applyState(chk.checked);
-    });
-
-    row.addEventListener('click', (e) => {
-      if (e.target.closest('input, label, button, summary, a, .setting-why-note')) return;
-      chk.checked = !chk.checked;
-      applyState(chk.checked);
+    headEl.addEventListener('click', (e) => {
+      if (e.target.closest('input, label, button, a')) return;
+      inputEl.checked = !inputEl.checked;
+      applyState(inputEl.checked);
     });
   }
 
-  /* Tab Renders */
-  function renderTopRamPills() {
-    if (!scanData) return;
-    const pillsContainer = document.getElementById('topRamPillsContainer');
-    if (!pillsContainer) return;
-    const procs = scanData.health?.topProcesses || scanData.system?.topRamProcs || [];
-    pillsContainer.innerHTML = '';
-    procs.slice(0, 6).forEach((proc) => {
-      const pill = document.createElement('span');
-      pill.className = 'ram-proc-pill';
-      pill.innerHTML = `${escapeHtml(proc.name)} <strong>${escapeHtml(proc.mb)} MB</strong>`;
-      pillsContainer.appendChild(pill);
-    });
-  }
-
-  function buildWhySettingRow({ item, prefix, isChecked, statusBadge, noteBadge = '', reasonsMap, targetSet }) {
-    const safeItemId = String(item.id || 'item').replace(/[^a-zA-Z0-9_-]/g, '-');
-    const whyId = `${prefix}-why-${safeItemId}`;
-    const desc = String(item.description || '').trim();
+  function createSettingCard({
+    item,
+    prefix,
+    isChecked,
+    statusText = '',
+    statusWarn = false,
+    showCheck = false,
+    sizeLabel = '',
+    sizeStrong = false,
+    controlType = 'switch', // 'switch' | 'checkbox'
+    extraMeta = '',
+    reasonsMap = {},
+    targetSet
+  }) {
+    const safeId = String(item.id || 'item').replace(/[^a-zA-Z0-9_-]/g, '-');
+    const panelId = `${prefix}-why-${safeId}`;
+    const fullDesc = String(item.description || '').replace(/\s*\(\s*\)/g, '').trim();
+    const shortDesc = shortenDescription(fullDesc);
     const reason = String(item.reason || reasonsMap[item.id] || '').trim();
-    const isRecommended = prefix === 'perf' ? Boolean(item.recommended) : item.recommended !== false;
+    const hasExtraDetails = Boolean(
+      (reason && reason !== shortDesc) ||
+      (fullDesc && fullDesc !== shortDesc) ||
+      extraMeta
+    );
 
-    let primaryMarkup = '';
-    let whyBtnMarkup = '';
-    let whyNoteMarkup = '';
+    const card = document.createElement('div');
+    card.className = 'setting-card';
+    card.dataset.expanded = 'false';
 
-    if (isRecommended) {
-      const primaryText = desc || reason;
-      primaryMarkup = `<p class="setting-desc">${escapeHtml(primaryText)}</p>`;
-      if (reason && reason !== primaryText) {
-        whyBtnMarkup = `<button type="button" class="setting-why-btn" aria-expanded="false" aria-controls="${whyId}">Why</button>`;
-        whyNoteMarkup = `<p class="setting-why-note" id="${whyId}" hidden>${escapeHtml(reason)}</p>`;
-      }
-    } else {
-      const primaryText = reason || desc;
-      primaryMarkup = `<p class="setting-reason-inline">${escapeHtml(primaryText)}</p>`;
-      if (desc && desc !== primaryText) {
-        whyBtnMarkup = `<button type="button" class="setting-why-btn" aria-expanded="false" aria-controls="${whyId}">Details</button>`;
-        whyNoteMarkup = `<p class="setting-why-note" id="${whyId}" hidden>${escapeHtml(desc)}</p>`;
-      }
+    const statusMarkup = statusText
+      ? `<span class="row-status${statusWarn ? ' is-optional' : ''}">${showCheck ? CHECK_SVG : ''}${escapeHtml(statusText)}</span>`
+      : '';
+
+    const sizeMarkup = sizeLabel
+      ? `<span class="${sizeStrong ? 'row-size' : 'row-size-caption'}">${escapeHtml(sizeLabel)}</span>`
+      : '';
+
+    const controlMarkup = controlType === 'checkbox'
+      ? `<input type="checkbox" class="fluent-checkbox" ${isChecked ? 'checked' : ''} aria-label="Select ${escapeHtml(item.name)}" />`
+      : `<label class="switch-control" aria-label="Select ${escapeHtml(item.name)}">
+           <span class="switch-state">${isChecked ? 'On' : 'Off'}</span>
+           <input type="checkbox" switch ${isChecked ? 'checked' : ''} />
+         </label>`;
+
+    const expanderBtnMarkup = hasExtraDetails
+      ? `<button type="button" class="setting-expander-btn" aria-expanded="false" aria-controls="${panelId}" aria-label="Show details for ${escapeHtml(item.name)}" title="Details">${CHEVRON_DOWN_SVG}</button>`
+      : '';
+
+    const expandedLines = [];
+    if (fullDesc && fullDesc !== shortDesc) {
+      expandedLines.push(`<div>${escapeHtml(fullDesc)}</div>`);
+    }
+    if (reason && reason !== fullDesc && reason !== shortDesc) {
+      expandedLines.push(`<div${expandedLines.length ? ' class="setting-why-meta"' : ''}>${escapeHtml(reason)}</div>`);
+    }
+    if (extraMeta) {
+      expandedLines.push(`<div class="setting-why-meta">${escapeHtml(extraMeta)}</div>`);
     }
 
-    const row = document.createElement('div');
-    row.className = 'setting-row';
-    row.innerHTML = `
-      <div class="setting-info">
-        <div class="setting-title-row">
-          <span class="setting-title">${escapeHtml(item.name)}</span>
-          ${statusBadge}
-          ${noteBadge}
-          ${whyBtnMarkup}
+    const expanderBodyMarkup = hasExtraDetails
+      ? `<div class="setting-why-note" id="${panelId}" data-expanded="false" inert>${expandedLines.join('')}</div>`
+      : '';
+
+    card.innerHTML = `
+      <div class="setting-card-head">
+        <div class="setting-info">
+          <div class="setting-title-row">
+            <span class="setting-title">${escapeHtml(item.name)}</span>
+            ${statusMarkup}
+          </div>
+          ${shortDesc ? `<p class="setting-desc">${escapeHtml(shortDesc)}</p>` : ''}
         </div>
-        ${primaryMarkup}
-        ${whyNoteMarkup}
+        <div class="setting-controls">
+          ${sizeMarkup}
+          ${expanderBtnMarkup}
+          ${controlMarkup}
+        </div>
       </div>
-      <div class="setting-controls">
-        <input type="checkbox" switch ${isChecked ? 'checked' : ''} aria-label="Toggle ${escapeHtml(item.name)}" />
-      </div>
+      ${expanderBodyMarkup}
     `;
 
-    const whyBtn = row.querySelector('.setting-why-btn');
-    const whyNote = row.querySelector('.setting-why-note');
-    if (whyBtn && whyNote) {
-      whyBtn.addEventListener('click', (e) => {
+    const expBtn = card.querySelector('.setting-expander-btn');
+    const expNote = card.querySelector('.setting-why-note');
+    if (expBtn && expNote) {
+      expBtn.addEventListener('click', (e) => {
         e.stopPropagation();
-        const nextExpanded = whyBtn.getAttribute('aria-expanded') !== 'true';
-        whyBtn.setAttribute('aria-expanded', String(nextExpanded));
-        whyNote.hidden = !nextExpanded;
+        const next = expBtn.getAttribute('aria-expanded') !== 'true';
+        expBtn.setAttribute('aria-expanded', String(next));
+        expNote.dataset.expanded = String(next);
+        card.dataset.expanded = String(next);
+        if (next) expNote.removeAttribute('inert');
+        else expNote.setAttribute('inert', '');
       });
     }
 
-    bindRowToggle(row, targetSet, item.id);
-    return row;
+    const head = card.querySelector('.setting-card-head');
+    const input = card.querySelector('input[type="checkbox"]');
+    bindCardToggle(head, input, targetSet, item.id, { syncSwitch: controlType === 'switch' });
+    return card;
   }
 
   function renderPerfTab() {
     if (!scanData) return;
-    renderTopRamPills();
-
     const container = document.getElementById('perfCardsContainer');
+    if (!container) return;
     container.innerHTML = '';
 
-    const items = (scanData.performance || []).filter((p) => {
-      if (activePerfCategory === 'ALL') return true;
-      return (p.category || '').toUpperCase().includes(activePerfCategory);
-    });
-
+    const items = scanData.performance || [];
     const reasonsMap = scanData.profile?.reasons || {};
 
-    items.forEach((p) => {
-      const isChecked = selected.performance.has(p.id);
-      const statusBadge = p.applied
-        ? '<span class="tag-badge tag-ok">Active</span>'
-        : '<span class="tag-badge">Default</span>';
-      const noteBadge = !p.recommended
-        ? '<span class="tag-badge tag-warn">Optional</span>'
-        : '';
+    const groups = [
+      { key: 'gpu', title: 'Graphics', items: [] },
+      { key: 'ram', title: 'Memory', items: [] },
+      { key: 'cpu', title: 'CPU & network', items: [] },
+      { key: 'other', title: 'Other', items: [] }
+    ];
 
-      container.appendChild(buildWhySettingRow({
-        item: p,
-        prefix: 'perf',
-        isChecked,
-        statusBadge,
-        noteBadge,
+    items.forEach((p) => {
+      const cat = String(p.category || '').toUpperCase();
+      if (cat.includes('GPU') || cat.includes('GRAPHICS')) groups[0].items.push(p);
+      else if (cat.includes('RAM') || cat.includes('MEMORY')) groups[1].items.push(p);
+      else if (cat.includes('CPU') || cat.includes('NET') || cat.includes('SSD') || cat.includes('INPUT') || cat.includes('LATENCY')) groups[2].items.push(p);
+      else groups[3].items.push(p);
+    });
+
+    groups.forEach((g) => {
+      if (!g.items.length) return;
+      const section = document.createElement('section');
+      section.className = 'settings-group';
+      const title = document.createElement('h3');
+      title.className = 'settings-group-title';
+      title.textContent = g.title;
+      section.appendChild(title);
+
+      const stack = document.createElement('div');
+      stack.className = 'card-stack';
+      g.items.forEach((p) => {
+        stack.appendChild(createSettingCard({
+          item: p,
+          prefix: 'perf',
+          isChecked: selected.performance.has(p.id),
+          statusText: p.applied ? 'Applied' : (!p.recommended ? 'Optional' : ''),
+          statusWarn: !p.applied && !p.recommended,
+          showCheck: Boolean(p.applied),
+          controlType: 'switch',
+          reasonsMap,
+          targetSet: selected.performance
+        }));
+      });
+      section.appendChild(stack);
+      container.appendChild(section);
+    });
+  }
+
+  function renderTweaksTab() {
+    if (!scanData) return;
+    const container = document.getElementById('tweaksCardsContainer');
+    if (!container) return;
+    container.innerHTML = '';
+
+    const reasonsMap = scanData.profile?.reasons || {};
+    (scanData.tweaks || []).forEach((t) => {
+      container.appendChild(createSettingCard({
+        item: t,
+        prefix: 'tweak',
+        isChecked: selected.tweaks.has(t.id),
+        statusText: t.applied ? 'Applied' : (t.recommended === false ? 'Optional' : ''),
+        statusWarn: !t.applied && t.recommended === false,
+        showCheck: Boolean(t.applied),
+        controlType: 'switch',
         reasonsMap,
-        targetSet: selected.performance
+        targetSet: selected.tweaks
       }));
     });
-    applyStaggerIndices(container);
-  }
-
-  function renderEdgeTab() {
-    if (!scanData || !scanData.edge) return;
-    const edge = scanData.edge;
-
-    document.getElementById('edgeStatVersions').textContent =
-      edge.versions?.length ? edge.versions.join(', ') : 'Removed';
-    document.getElementById('edgeStatServices').textContent =
-      edge.services?.length ? `${edge.services.length} running/present` : '0 present';
-    document.getElementById('edgeStatProcs').textContent = `${edge.runningProcs || 0} active`;
-    document.getElementById('edgeStatLock').textContent = edge.locked ? 'Locked' : 'Unlocked';
-
-    const container = document.getElementById('edgeCardsContainer');
-    container.innerHTML = '';
-
-    (edge.components || []).forEach((comp) => {
-      const isChecked = selected.edge.has(comp.id);
-      const sizeBytes = Number(comp.size) || 0;
-
-      const statusBadge = comp.installed
-        ? '<span class="tag-badge tag-issue">Installed</span>'
-        : '<span class="tag-badge tag-ok">Removed</span>';
-
-      const optBadge = comp.danger === 'warning'
-        ? '<span class="tag-badge tag-warn">Optional</span>'
-        : '';
-
-      const cleanDesc = String(comp.description || '').replace(/\s*\(\s*\)/g, '');
-      const row = document.createElement('div');
-      row.className = 'setting-row';
-      row.innerHTML = `
-        <div class="setting-info">
-          <div class="setting-title-row">
-            <span class="setting-title">${escapeHtml(comp.name)}</span>
-            ${statusBadge}
-            ${optBadge}
-          </div>
-          <p class="setting-desc">${escapeHtml(cleanDesc)}</p>
-          <div class="setting-path">${escapeHtml(comp.path)}</div>
-        </div>
-        <div class="setting-controls">
-          <span class="size-pill">${comp.id === 'edge-lock' ? 'Policy' : formatBytes(sizeBytes)}</span>
-          <input type="checkbox" switch ${isChecked ? 'checked' : ''} aria-label="Toggle ${escapeHtml(comp.name)}" />
-        </div>
-      `;
-
-      bindRowToggle(row, selected.edge, comp.id);
-      container.appendChild(row);
-    });
-    applyStaggerIndices(container);
-  }
-
-  function renderSpaceTab() {
-    if (!scanData || !scanData.space) return;
-    const container = document.getElementById('spaceCardsContainer');
-    container.innerHTML = '';
-
-    const sorted = [...scanData.space].sort((a, b) => (Number(b.size) || 0) - (Number(a.size) || 0));
-    const maxSize = Math.max(1, Number(sorted[0]?.size) || 1);
-
-    sorted.forEach((item) => {
-      const isChecked = selected.space.has(item.id);
-      const sizeBytes = Number(item.size) || 0;
-      const pct = sizeBytes > 0 ? Math.min(100, Math.max(2, (sizeBytes / maxSize) * 100)) : 0;
-
-      const row = document.createElement('div');
-      row.className = 'setting-row';
-      row.style.setProperty('--usage-pct', `${pct.toFixed(1)}%`);
-      row.innerHTML = `
-        <div class="setting-info">
-          <div class="setting-title-row">
-            <span class="setting-title">${escapeHtml(item.name)}</span>
-            ${item.requiresAdmin ? '<span class="tag-badge tag-warn">Admin</span>' : ''}
-          </div>
-          <p class="setting-desc">${escapeHtml(item.description)}</p>
-          <div class="setting-path">${escapeHtml(item.path)}</div>
-        </div>
-        <div class="setting-controls">
-          <span class="size-pill">${formatBytes(sizeBytes)}</span>
-          <input type="checkbox" switch ${isChecked ? 'checked' : ''} aria-label="Toggle ${escapeHtml(item.name)}" />
-        </div>
-        <div class="row-usage-bar" aria-hidden="true"></div>
-      `;
-
-      bindRowToggle(row, selected.space, item.id);
-      container.appendChild(row);
-    });
-    applyStaggerIndices(container);
   }
 
   function getFilteredBloatItems() {
     if (!scanData || !scanData.bloat) return [];
     return scanData.bloat.filter((b) => {
       if (showInstalledOnly && !b.installed) return false;
-      if (activeBloatCategory !== 'ALL' && b.category !== activeBloatCategory) return false;
       if (bloatSearchQuery) {
         const q = bloatSearchQuery.toLowerCase();
         const hay = `${b.name} ${b.pattern} ${b.description} ${b.category}`.toLowerCase();
@@ -1517,80 +1262,246 @@
   }
 
   function renderBloatTab() {
-    if (!scanData || !scanData.bloat) return;
+    if (!scanData) return;
     const container = document.getElementById('bloatCardsContainer');
+    if (!container) return;
     container.innerHTML = '';
 
     const items = getFilteredBloatItems();
-
-    if (items.length === 0) {
+    if (!items.length) {
       container.innerHTML =
-        '<div class="empty-state">No matching bloatware apps found. Turn off "Installed only" to inspect already-removed apps.</div>';
+        '<div class="empty-state">No matching apps found. Turn off "Installed only" to see removed apps.</div>';
       return;
     }
 
+    const byCategory = new Map();
     items.forEach((b) => {
-      const isChecked = selected.bloat.has(b.id);
-      const sizeBytes = Number(b.size) || 0;
-
-      const statusBadge = b.installed
-        ? '<span class="tag-badge tag-issue">Installed</span>'
-        : '<span class="tag-badge tag-ok">Removed</span>';
-
-      const row = document.createElement('div');
-      row.className = 'setting-row';
-      row.innerHTML = `
-        <div class="setting-info">
-          <div class="setting-title-row">
-            <span class="setting-title">${escapeHtml(b.name)}</span>
-            ${statusBadge}
-            ${!b.recommended ? '<span class="tag-badge tag-warn">Optional</span>' : ''}
-          </div>
-          <p class="setting-desc">${escapeHtml(b.description)}</p>
-          <div class="setting-path">${escapeHtml(b.pattern)}</div>
-        </div>
-        <div class="setting-controls">
-          <span class="size-pill">${sizeBytes > 0 ? formatBytes(sizeBytes) : (b.installed ? 'AppX' : '0 MB')}</span>
-          <input type="checkbox" switch ${isChecked ? 'checked' : ''} aria-label="Toggle ${escapeHtml(b.name)}" />
-        </div>
-      `;
-
-      bindRowToggle(row, selected.bloat, b.id);
-      container.appendChild(row);
+      const cat = b.category || 'Apps';
+      if (!byCategory.has(cat)) byCategory.set(cat, []);
+      byCategory.get(cat).push(b);
     });
-    applyStaggerIndices(container);
+
+    for (const [cat, list] of byCategory.entries()) {
+      const section = document.createElement('section');
+      section.className = 'settings-group';
+      const h3 = document.createElement('h3');
+      h3.className = 'settings-group-title';
+      h3.textContent = cat.replace(/Slop/gi, 'apps').replace(/Nagware/gi, 'prompts');
+      section.appendChild(h3);
+
+      const stack = document.createElement('div');
+      stack.className = 'card-stack';
+      list.forEach((b) => {
+        const sizeBytes = Number(b.size) || 0;
+        stack.appendChild(createSettingCard({
+          item: b,
+          prefix: 'bloat',
+          isChecked: selected.bloat.has(b.id),
+          statusText: !b.installed ? 'Removed' : (!b.recommended ? 'Optional' : ''),
+          statusWarn: b.installed && !b.recommended,
+          showCheck: !b.installed,
+          sizeLabel: sizeBytes > 0 ? formatBytes(sizeBytes) : (b.installed ? '' : '0 MB'),
+          sizeStrong: false,
+          controlType: 'checkbox',
+          extraMeta: b.pattern ? `Package: ${b.pattern}` : '',
+          targetSet: selected.bloat
+        }));
+      });
+      section.appendChild(stack);
+      container.appendChild(section);
+    }
   }
 
-  function renderTweaksTab() {
-    if (!scanData || !scanData.tweaks) return;
-    const container = document.getElementById('tweaksCardsContainer');
+  function renderEdgeTab() {
+    if (!scanData || !scanData.edge) return;
+    const edge = scanData.edge;
+
+    const verEl = document.getElementById('edgeStatVersions');
+    const svcEl = document.getElementById('edgeStatServices');
+    const procEl = document.getElementById('edgeStatProcs');
+    const lockEl = document.getElementById('edgeStatLock');
+    if (verEl) verEl.textContent = edge.versions?.length ? edge.versions.join(', ') : 'Removed';
+    if (svcEl) svcEl.textContent = edge.services?.length ? `${edge.services.length} present` : 'None';
+    if (procEl) procEl.textContent = `${edge.runningProcs || 0} running`;
+    if (lockEl) lockEl.textContent = edge.locked ? 'Locked' : 'Unlocked';
+
+    const container = document.getElementById('edgeCardsContainer');
+    if (!container) return;
     container.innerHTML = '';
 
-    const reasonsMap = scanData.profile?.reasons || {};
-
-    scanData.tweaks.forEach((t) => {
-      const isChecked = selected.tweaks.has(t.id);
-      const statusBadge = t.applied
-        ? '<span class="tag-badge tag-ok">Applied</span>'
-        : '<span class="tag-badge">Default</span>';
-      const noteBadge = t.recommended === false
-        ? '<span class="tag-badge tag-warn">Optional</span>'
-        : '';
-
-      container.appendChild(buildWhySettingRow({
-        item: t,
-        prefix: 'tweak',
-        isChecked,
-        statusBadge,
-        noteBadge,
-        reasonsMap,
-        targetSet: selected.tweaks
+    (edge.components || []).forEach((comp) => {
+      const sizeBytes = Number(comp.size) || 0;
+      container.appendChild(createSettingCard({
+        item: comp,
+        prefix: 'edge',
+        isChecked: selected.edge.has(comp.id),
+        statusText: !comp.installed ? 'Removed' : (comp.danger === 'warning' ? 'Optional' : ''),
+        statusWarn: comp.installed && comp.danger === 'warning',
+        showCheck: !comp.installed,
+        sizeLabel: comp.id === 'edge-lock' ? 'Policy' : formatBytes(sizeBytes),
+        sizeStrong: false,
+        controlType: 'checkbox',
+        extraMeta: comp.path || '',
+        targetSet: selected.edge
       }));
     });
-    applyStaggerIndices(container);
   }
 
-  /* PC Health 60s History & Interactive SVG Charts */
+  function renderSpaceTab() {
+    if (!scanData || !scanData.space) return;
+    const container = document.getElementById('spaceCardsContainer');
+    if (!container) return;
+    container.innerHTML = '';
+
+    const sorted = [...scanData.space].sort((a, b) => (Number(b.size) || 0) - (Number(a.size) || 0));
+    sorted.forEach((item) => {
+      container.appendChild(createSettingCard({
+        item,
+        prefix: 'space',
+        isChecked: selected.space.has(item.id),
+        statusText: item.requiresAdmin ? 'Admin' : '',
+        statusWarn: Boolean(item.requiresAdmin),
+        sizeLabel: formatBytes(Number(item.size) || 0),
+        sizeStrong: true,
+        controlType: 'checkbox',
+        extraMeta: item.path || '',
+        targetSet: selected.space
+      }));
+    });
+  }
+
+  /* ==========================================================================
+     Review ContentDialog (SINGLE way to apply anything)
+     ========================================================================== */
+  function buildReviewGroups() {
+    const groups = [
+      { key: 'performance', title: 'Performance', items: [], map: new Map((scanData?.performance || []).map((x) => [x.id, x])) },
+      { key: 'tweaks', title: 'Privacy', items: [], map: new Map((scanData?.tweaks || []).map((x) => [x.id, x])) },
+      { key: 'bloat', title: 'Apps', items: [], map: new Map((scanData?.bloat || []).map((x) => [x.id, x])) },
+      { key: 'edge', title: 'Microsoft Edge', items: [], map: new Map((scanData?.edge?.components || []).map((x) => [x.id, x])) },
+      { key: 'space', title: 'Storage', items: [], map: new Map((scanData?.space || []).map((x) => [x.id, x])) }
+    ];
+
+    groups.forEach((g) => {
+      const set = selected[g.key];
+      for (const id of set) {
+        const item = g.map.get(id);
+        if (!item) continue;
+        const sizeBytes = (g.key === 'bloat' || g.key === 'edge' || g.key === 'space')
+          ? (Number(item.size) || 0)
+          : 0;
+        const caption = sizeBytes > 0
+          ? (g.key === 'space' ? `Frees ${formatBytes(sizeBytes)}` : `Removes ${formatBytes(sizeBytes)}`)
+          : shortenDescription(item.description || item.reason || (g.key === 'edge' ? 'Blocks reinstall' : ''));
+        g.items.push({ id, name: item.name, caption, sizeBytes });
+      }
+    });
+    return groups;
+  }
+
+  function updateReviewFooter() {
+    const { totalCount, totalBytes } = getTotalSelectionStats();
+    const isDryRun = Boolean(document.getElementById('chkDryRun')?.checked);
+    const restoreOn = Boolean(document.getElementById('chkRestorePoint')?.checked);
+
+    const subEl = document.getElementById('reviewDialogSubtitle');
+    if (subEl) {
+      if (isDryRun) {
+        subEl.textContent = 'Dry run is enabled. No changes will be made to this PC.';
+      } else if (restoreOn) {
+        subEl.textContent = 'These changes will be applied to this PC. A restore point is created first.';
+      } else {
+        subEl.textContent = 'These changes will be applied directly to this PC without a restore point.';
+      }
+    }
+
+    const totalEl = document.getElementById('reviewDialogTotal');
+    if (totalEl) {
+      const base = `${totalCount} change${totalCount === 1 ? '' : 's'}`;
+      totalEl.textContent = totalBytes > 0 ? `${base} \u00b7 frees about ${formatBytes(totalBytes)}` : base;
+    }
+
+    const btn = document.getElementById('btnConfirmApply');
+    if (btn) {
+      btn.disabled = totalCount === 0;
+      const verb = isDryRun ? 'Simulate' : 'Apply';
+      btn.textContent = `${verb} ${totalCount} change${totalCount === 1 ? '' : 's'}`;
+    }
+  }
+
+  function renderReviewBody() {
+    const body = document.getElementById('reviewDialogBody');
+    if (!body) return;
+    body.innerHTML = '';
+
+    const groups = buildReviewGroups().filter((g) => g.items.length > 0);
+    if (!groups.length) {
+      body.innerHTML = '<div class="review-empty">No changes selected.</div>';
+      updateReviewFooter();
+      return;
+    }
+
+    groups.forEach((g) => {
+      const sec = document.createElement('div');
+      sec.className = 'review-group';
+
+      const head = document.createElement('div');
+      head.className = 'review-group-head';
+      head.innerHTML = `<span>${escapeHtml(g.title)}</span><span class="review-group-count">${g.items.length}</span>`;
+      sec.appendChild(head);
+
+      g.items.forEach((item) => {
+        const label = document.createElement('label');
+        label.className = 'review-item';
+        label.innerHTML = `
+          <input type="checkbox" class="fluent-checkbox" checked />
+          <span class="review-item-copy">
+            <span class="review-item-title">${escapeHtml(item.name)}</span>
+            ${item.caption ? `<div class="review-item-meta">${escapeHtml(item.caption)}</div>` : ''}
+          </span>
+        `;
+        const chk = label.querySelector('input');
+        chk.addEventListener('change', () => {
+          if (chk.checked) selected[g.key].add(item.id);
+          else selected[g.key].delete(item.id);
+          head.querySelector('.review-group-count').textContent = String(selected[g.key].size);
+          updateReviewFooter();
+          updatePendingBar();
+          if (g.key === 'performance') renderPerfTab();
+          else if (g.key === 'tweaks') renderTweaksTab();
+          else if (g.key === 'bloat') renderBloatTab();
+          else if (g.key === 'edge') renderEdgeTab();
+          else if (g.key === 'space') renderSpaceTab();
+        });
+        sec.appendChild(label);
+      });
+
+      body.appendChild(sec);
+    });
+
+    updateReviewFooter();
+  }
+
+  function openReviewDialog({ selectRecommended = false } = {}) {
+    if (selectRecommended && scanData) {
+      applyRecommendedDefaults();
+    }
+    renderReviewBody();
+    const dlg = document.getElementById('reviewDialog');
+    if (dlg && !dlg.open) dlg.showModal();
+  }
+
+  function showHomeResultBanner(text) {
+    const bar = document.getElementById('homeResultBanner');
+    const txt = document.getElementById('homeResultText');
+    if (!bar || !txt) return;
+    txt.textContent = text;
+    bar.hidden = false;
+  }
+
+  /* ==========================================================================
+     Health — Task Manager "Performance" Style (1 Hz In-Place Patching)
+     ========================================================================== */
   function pushHistory(arr, val, tsMs, clampMax = null) {
     if (val === null || val === undefined || val === '') return;
     const n = Number(val);
@@ -1599,11 +1510,8 @@
     if (typeof clampMax === 'number') clamped = Math.min(clampMax, clamped);
     const rounded = Math.round(clamped * 100) / 100;
     const ts = Number.isFinite(tsMs) ? tsMs : Date.now();
-    if (arr.length === 0) {
-      arr.push({ ts: ts - 1000, val: rounded }, { ts, val: rounded });
-    } else {
-      arr.push({ ts, val: rounded });
-    }
+    if (arr.length === 0) arr.push({ ts: ts - 1000, val: rounded }, { ts, val: rounded });
+    else arr.push({ ts, val: rounded });
     while (arr.length > MAX_HISTORY) arr.shift();
   }
 
@@ -1624,58 +1532,15 @@
     pushHistory(healthHistory.netTx, h.network?.txKBps, tsMs);
 
     const gpuMetrics = resolveGpuMetrics(h.gpu, scanData?.hardware?.gpu);
-    if (gpuMetrics.tempC !== null) {
-      pushHistory(healthHistory.gpuTemp, gpuMetrics.tempC, tsMs, 100);
-    }
-    if (gpuMetrics.loadPct !== null) {
-      pushHistory(healthHistory.gpuLoad, gpuMetrics.loadPct, tsMs, 100);
-    }
-  }
-
-  function scoreTone(score) {
-    const n = Number(score) || 0;
-    if (n >= 80) return 'ok';
-    if (n >= 55) return 'warn';
-    return 'danger';
-  }
-
-  function toneColorVar(tone) {
-    if (tone === 'danger') return 'var(--danger)';
-    if (tone === 'warn') return 'var(--warning)';
-    return 'var(--success)';
-  }
-
-  function formatUptime(mins) {
-    const total = Math.max(0, Number(mins) || 0);
-    const days = Math.floor(total / 1440);
-    const hours = Math.floor((total % 1440) / 60);
-    const remMins = total % 60;
-    if (days > 0) return `${days}d ${hours}h`;
-    if (hours > 0) return `${hours}h ${remMins}m`;
-    return `${remMins}m`;
-  }
-
-  function formatRateKBps(kbps) {
-    const k = Math.max(0, Number(kbps) || 0);
-    if (k >= 1024) return `${(k / 1024).toFixed(1)} MB/s`;
-    return `${Math.round(k)} KB/s`;
-  }
-
-  function formatRateMBps(mbps) {
-    const m = Math.max(0, Number(mbps) || 0);
-    if (m >= 100) return `${Math.round(m)} MB/s`;
-    if (m >= 10) return `${m.toFixed(1)} MB/s`;
-    return `${m.toFixed(2)} MB/s`;
+    if (gpuMetrics.tempC !== null) pushHistory(healthHistory.gpuTemp, gpuMetrics.tempC, tsMs, 100);
+    if (gpuMetrics.loadPct !== null) pushHistory(healthHistory.gpuLoad, gpuMetrics.loadPct, tsMs, 100);
+    if (typeof h.battery?.pct === 'number') pushHistory(healthHistory.bat, h.battery.pct, tsMs, 100);
   }
 
   function niceScaleMax(seriesA, seriesB = null, floor = 10) {
     let peak = 0;
-    if (Array.isArray(seriesA)) {
-      for (const pt of seriesA) peak = Math.max(peak, Number(pt?.val) || 0);
-    }
-    if (Array.isArray(seriesB)) {
-      for (const pt of seriesB) peak = Math.max(peak, Number(pt?.val) || 0);
-    }
+    if (Array.isArray(seriesA)) for (const pt of seriesA) peak = Math.max(peak, Number(pt?.val) || 0);
+    if (Array.isArray(seriesB)) for (const pt of seriesB) peak = Math.max(peak, Number(pt?.val) || 0);
     const target = Math.max(floor, peak * 1.15);
     const exp = Math.floor(Math.log10(target));
     const base = Math.pow(10, exp);
@@ -1688,108 +1553,66 @@
     return niceNorm * base;
   }
 
-  function patchOverallGauge(container, score, { size = 'default', caption } = {}) {
-    if (!container) return;
-    const s = Math.min(100, Math.max(0, Math.round(Number(score) || 0)));
-    const isCompact = size === 'compact';
-    const r = 56;
-    const circ = 2 * Math.PI * r;
-    const offset = circ * (1 - s / 100);
-    const tone = scoreTone(s);
-    const arcClass = `gauge-arc${tone === 'ok' ? '' : ` tone-${tone}`}`;
-    const svgClass = `gauge-svg${isCompact ? ' gauge-compact' : ''}`;
-    const captionText = caption !== undefined ? caption : (isCompact ? 'HEALTH' : 'PC HEALTH');
-
-    let svg = container.querySelector('.gauge-svg');
-    if (!svg) {
-      container.innerHTML = `
-        <svg class="${svgClass}" viewBox="0 0 148 148" role="img" aria-label="Overall PC health score ${s} percent" data-score="${s}" data-size="${escapeHtml(size)}">
-          <circle class="gauge-track" cx="74" cy="74" r="${r}" />
-          <circle
-            class="${arcClass}"
-            cx="74"
-            cy="74"
-            r="${r}"
-            stroke-dasharray="${circ.toFixed(2)}"
-            stroke-dashoffset="${offset.toFixed(2)}"
-          />
-          <text class="gauge-score" x="74" y="${captionText ? '70' : '74'}" text-anchor="middle" dominant-baseline="central">${s}%</text>
-          ${captionText ? `<text class="gauge-caption" x="74" y="99" text-anchor="middle">${escapeHtml(captionText)}</text>` : ''}
-        </svg>
-      `;
-      return;
-    }
-
-    svg.setAttribute('class', svgClass);
-    svg.setAttribute('aria-label', `Overall PC health score ${s} percent`);
-    svg.dataset.score = String(s);
-    svg.dataset.size = size;
-    const arc = svg.querySelector('.gauge-arc');
-    if (arc) {
-      arc.setAttribute('class', arcClass);
-      arc.setAttribute('stroke-dasharray', circ.toFixed(2));
-      arc.setAttribute('stroke-dashoffset', offset.toFixed(2));
-    }
-    const scoreText = svg.querySelector('.gauge-score');
-    if (scoreText) scoreText.textContent = `${s}%`;
-    const capEl = svg.querySelector('.gauge-caption');
-    if (capEl && captionText) capEl.textContent = captionText;
+  function buildSparklinePoints(series, maxVal, w = 48, h = 28) {
+    if (!Array.isArray(series) || series.length === 0) return { line: '', area: '' };
+    const cap = Math.max(0.01, Number(maxVal) || 100);
+    const denom = Math.max(1, series.length - 1);
+    const coords = series.map((pt, i) => {
+      const val = Math.min(cap, Math.max(0, Number(pt?.val) || 0));
+      const x = series.length === 1 ? w : (i / denom) * w;
+      const y = h - 2 - (val / cap) * (h - 4);
+      return `${x.toFixed(1)},${y.toFixed(1)}`;
+    });
+    const line = coords.join(' ');
+    const lastX = coords[coords.length - 1].split(',')[0];
+    const firstX = coords[0].split(',')[0];
+    return { line, area: `${line} ${lastX},${h} ${firstX},${h}` };
   }
 
   function patchInteractiveChart(hostEl, chartId, series, {
     maxVal = 100,
-    toneColor = 'var(--accent-text)',
     secondarySeries = null,
-    secondaryColor = 'var(--warning)',
     primaryLabel = 'Value',
     secondaryLabel = '',
     formatValue = (v) => `${Math.round(v)}`,
     formatSecondaryValue = (v) => `${Math.round(v)}`,
     formatAxis = (v) => `${Math.round(v)}`,
-    ariaLabel = 'Telemetry history chart',
-    emptyText = 'Waiting for live telemetry...',
+    ariaLabel = 'Telemetry chart',
+    emptyText = 'Waiting for live data...',
     footerLeft = '',
     footerRight = ''
   } = {}) {
-    if (!hostEl) return { stats: null };
-    const W = 360;
-    const H = 96;
-    const x0 = 38;
-    const x1 = 352;
+    if (!hostEl) return;
+    const W = 560;
+    const H = 190;
+    const x0 = 44;
+    const x1 = 550;
     const w = x1 - x0;
-    const yTop = 10;
-    const yBot = 82;
+    const yTop = 14;
+    const yBot = 166;
     const h = yBot - yTop;
     const yMid = (yTop + yBot) / 2;
     const cap = Math.max(0.01, Number(maxVal) || 100);
-    const safeId = String(chartId || 'chart').replace(/[^a-zA-Z0-9_-]/g, '') || 'chart';
-    const gradId = `chartGrad-${safeId}`;
 
-    let wrap = hostEl.querySelector(`.chart-canvas-wrap[data-chart-id="${CSS.escape(chartId)}"]`);
+    let wrap = hostEl.querySelector('.chart-canvas-wrap');
     if (!wrap) {
       hostEl.innerHTML = `
         <div class="chart-canvas-wrap" data-chart-id="${escapeHtml(chartId)}">
           <svg class="chart-svg" viewBox="0 0 ${W} ${H}" role="img" aria-label="${escapeHtml(ariaLabel)}">
-            <defs>
-              <linearGradient id="${gradId}" x1="0" y1="0" x2="0" y2="1">
-                <stop offset="0%" stop-color="${escapeHtml(toneColor)}" stop-opacity="0.32" />
-                <stop offset="100%" stop-color="${escapeHtml(toneColor)}" stop-opacity="0.02" />
-              </linearGradient>
-            </defs>
-            <text class="chart-axis-label" data-axis="top" x="${x0 - 5}" y="${yTop + 3}" text-anchor="end"></text>
-            <text class="chart-axis-label" data-axis="mid" x="${x0 - 5}" y="${yMid + 3}" text-anchor="end"></text>
-            <text class="chart-axis-label" data-axis="bot" x="${x0 - 5}" y="${yBot + 3}" text-anchor="end"></text>
+            <text class="chart-axis-label" data-axis="top" x="${x0 - 8}" y="${yTop + 4}" text-anchor="end"></text>
+            <text class="chart-axis-label" data-axis="mid" x="${x0 - 8}" y="${yMid + 4}" text-anchor="end"></text>
+            <text class="chart-axis-label" data-axis="bot" x="${x0 - 8}" y="${yBot + 4}" text-anchor="end"></text>
             <line x1="${x0}" y1="${yTop}" x2="${x1}" y2="${yTop}" class="spark-grid-line" />
             <line x1="${x0}" y1="${yMid}" x2="${x1}" y2="${yMid}" class="spark-grid-line" />
             <line x1="${x0}" y1="${yBot}" x2="${x1}" y2="${yBot}" class="spark-grid-line" />
-            <text class="chart-empty-label" x="${(x0 + x1) / 2}" y="${yMid + 3}" text-anchor="middle" hidden></text>
-            <polygon class="spark-area" fill="url(#${gradId})" points="" hidden />
-            <polyline class="spark-line-secondary" stroke="${secondaryColor}" points="" hidden />
-            <polyline class="spark-line" stroke="${toneColor}" points="" hidden />
-            <circle class="spark-last-dot" cx="0" cy="0" r="2.7" fill="${toneColor}" hidden />
+            <text class="chart-empty-label" x="${(x0 + x1) / 2}" y="${yMid + 4}" text-anchor="middle" hidden></text>
+            <polygon class="spark-area" fill="var(--accent-text)" points="" hidden />
+            <polyline class="spark-line-secondary" stroke="var(--text-3)" points="" hidden />
+            <polyline class="spark-line" stroke="var(--accent-text)" points="" hidden />
+            <circle class="spark-last-dot" cx="0" cy="0" r="3" fill="var(--accent-text)" hidden />
             <line class="chart-crosshair" x1="0" y1="${yTop}" x2="0" y2="${yBot}" hidden />
-            <circle class="chart-hover-dot" cx="0" cy="0" r="3.4" fill="${toneColor}" hidden />
-            <circle class="chart-hover-dot-secondary" cx="0" cy="0" r="3" fill="${secondaryColor}" hidden />
+            <circle class="chart-hover-dot" cx="0" cy="0" r="3.5" fill="var(--accent-text)" hidden />
+            <circle class="chart-hover-dot-secondary" cx="0" cy="0" r="3" fill="var(--text-3)" hidden />
           </svg>
           <div class="chart-tooltip" hidden aria-hidden="true"></div>
         </div>
@@ -1798,34 +1621,28 @@
           <span class="chart-stats-right"></span>
         </div>
       `;
-      wrap = hostEl.querySelector(`.chart-canvas-wrap[data-chart-id="${CSS.escape(chartId)}"]`);
+      wrap = hostEl.querySelector('.chart-canvas-wrap');
     }
 
+    wrap.dataset.chartId = chartId;
     const svg = wrap.querySelector('.chart-svg');
     const axisTop = svg.querySelector('[data-axis="top"]');
     const axisMid = svg.querySelector('[data-axis="mid"]');
     const axisBot = svg.querySelector('[data-axis="bot"]');
     const emptyLabel = svg.querySelector('.chart-empty-label');
-    const gradStops = svg.querySelectorAll(`#${gradId} stop`);
     const areaEl = svg.querySelector('.spark-area');
     const secLineEl = svg.querySelector('.spark-line-secondary');
     const lineEl = svg.querySelector('.spark-line');
     const lastDotEl = svg.querySelector('.spark-last-dot');
-    const hoverDotEl = svg.querySelector('.chart-hover-dot');
-    const hoverSecDotEl = svg.querySelector('.chart-hover-dot-secondary');
     const footerLeftEl = hostEl.querySelector('.chart-stats-left');
     const footerRightEl = hostEl.querySelector('.chart-stats-right');
 
     svg.setAttribute('aria-label', ariaLabel);
-    gradStops.forEach((stop) => {
-      stop.setAttribute('stop-color', toneColor);
-    });
     if (axisTop) axisTop.textContent = formatAxis(cap);
     if (axisMid) axisMid.textContent = formatAxis(cap / 2);
     if (axisBot) axisBot.textContent = formatAxis(0);
 
     let stats = null;
-
     if (!Array.isArray(series) || series.length === 0) {
       chartRegistry.delete(chartId);
       if (emptyLabel) {
@@ -1858,50 +1675,35 @@
         secCoords = buildCoords(secondarySeries);
         const secPts = secCoords.map(([x, y]) => `${x.toFixed(1)},${y.toFixed(1)}`).join(' ');
         if (secLineEl) {
-          secLineEl.setAttribute('stroke', secondaryColor);
           secLineEl.setAttribute('points', secPts);
           secLineEl.removeAttribute('hidden');
         }
-        if (hoverSecDotEl) hoverSecDotEl.setAttribute('fill', secondaryColor);
       } else {
         if (secLineEl) secLineEl.setAttribute('hidden', '');
-        if (hoverSecDotEl) hoverSecDotEl.setAttribute('hidden', '');
+        const hSec = svg.querySelector('.chart-hover-dot-secondary');
+        if (hSec) hSec.setAttribute('hidden', '');
       }
 
       if (emptyLabel) emptyLabel.setAttribute('hidden', '');
       if (areaEl) {
-        areaEl.setAttribute('fill', `url(#${gradId})`);
         areaEl.setAttribute('points', areaPts);
         areaEl.removeAttribute('hidden');
       }
       if (lineEl) {
-        lineEl.setAttribute('stroke', toneColor);
         lineEl.setAttribute('points', polyPts);
         lineEl.removeAttribute('hidden');
       }
       if (lastDotEl) {
         lastDotEl.setAttribute('cx', lastPt[0].toFixed(1));
         lastDotEl.setAttribute('cy', lastPt[1].toFixed(1));
-        lastDotEl.setAttribute('fill', toneColor);
         lastDotEl.removeAttribute('hidden');
       }
-      if (hoverDotEl) hoverDotEl.setAttribute('fill', toneColor);
 
       chartRegistry.set(chartId, {
-        chartId,
-        x0,
-        x1,
-        w,
-        yTop,
-        yBot,
-        series,
-        coords,
+        W, x0, x1, w, series, coords,
         secondarySeries: Array.isArray(secondarySeries) && secondarySeries.length ? secondarySeries : null,
         secondaryCoords: secCoords,
-        primaryLabel,
-        secondaryLabel,
-        formatValue,
-        formatSecondaryValue
+        primaryLabel, secondaryLabel, formatValue, formatSecondaryValue
       });
 
       const vals = series.map((p) => Number(p?.val) || 0);
@@ -1912,48 +1714,39 @@
       };
     }
 
-    const leftText = typeof footerLeft === 'function' ? footerLeft(stats) : footerLeft;
-    const rightText = typeof footerRight === 'function' ? footerRight(stats) : footerRight;
-    if (footerLeftEl) footerLeftEl.textContent = leftText;
-    if (footerRightEl) footerRightEl.textContent = rightText;
-
-    return { stats };
+    if (footerLeftEl) footerLeftEl.textContent = typeof footerLeft === 'function' ? footerLeft(stats) : footerLeft;
+    if (footerRightEl) footerRightEl.textContent = typeof footerRight === 'function' ? footerRight(stats) : footerRight;
   }
 
   function hideChartOverlay(wrap) {
     if (!wrap) return;
-    const crosshair = wrap.querySelector('.chart-crosshair');
-    const dot = wrap.querySelector('.chart-hover-dot');
-    const secDot = wrap.querySelector('.chart-hover-dot-secondary');
+    ['.chart-crosshair', '.chart-hover-dot', '.chart-hover-dot-secondary'].forEach((sel) => {
+      const el = wrap.querySelector(sel);
+      if (el) el.setAttribute('hidden', '');
+    });
     const tip = wrap.querySelector('.chart-tooltip');
-    if (crosshair) crosshair.setAttribute('hidden', '');
-    if (dot) dot.setAttribute('hidden', '');
-    if (secDot) secDot.setAttribute('hidden', '');
     if (tip) tip.hidden = true;
   }
 
-  function hideAllChartTooltips() {
-    document.querySelectorAll('.chart-canvas-wrap').forEach(hideChartOverlay);
-  }
-
-  function updateChartHoverOverlay(chartId, clientX) {
+  function updateChartHoverOverlay(clientX) {
+    const host = document.getElementById('tmDeviceChartHost');
+    const wrap = host?.querySelector('.chart-canvas-wrap');
+    if (!wrap) return;
+    const chartId = wrap.dataset.chartId;
     const meta = chartRegistry.get(chartId);
-    const wrap = document.querySelector(`.chart-canvas-wrap[data-chart-id="${CSS.escape(chartId)}"]`);
-    if (!meta || !wrap || !meta.series?.length) {
+    if (!meta || !meta.series?.length) {
       hideChartOverlay(wrap);
       return;
     }
 
     const svg = wrap.querySelector('.chart-svg');
-    if (!svg) return;
-    const rect = svg.getBoundingClientRect();
-    if (rect.width <= 0) return;
+    const rect = svg?.getBoundingClientRect();
+    if (!rect || rect.width <= 0) return;
 
-    const svgX = ((clientX - rect.left) / rect.width) * 360;
+    const svgX = ((clientX - rect.left) / rect.width) * meta.W;
     const clampedX = Math.min(meta.x1, Math.max(meta.x0, svgX));
-    const count = meta.series.length;
     const frac = (clampedX - meta.x0) / Math.max(1, meta.w);
-    const idx = count === 1 ? 0 : Math.min(count - 1, Math.max(0, Math.round(frac * (count - 1))));
+    const idx = meta.series.length === 1 ? 0 : Math.min(meta.series.length - 1, Math.max(0, Math.round(frac * (meta.series.length - 1))));
 
     const pt = meta.series[idx];
     const [px, py] = meta.coords[idx];
@@ -1975,137 +1768,37 @@
 
     const timeStr = new Date(pt.ts || Date.now()).toTimeString().slice(0, 8);
     let valText = `${meta.primaryLabel} ${meta.formatValue(pt.val)}`;
-
     if (meta.secondarySeries && meta.secondaryCoords) {
-      const secIdx = Math.min(meta.secondarySeries.length - 1, idx);
-      const secPt = meta.secondarySeries[secIdx];
-      const [sx, sy] = meta.secondaryCoords[secIdx];
+      const sIdx = Math.min(meta.secondarySeries.length - 1, idx);
+      const secPt = meta.secondarySeries[sIdx];
+      const [sx, sy] = meta.secondaryCoords[sIdx];
       if (secDot && secPt) {
         secDot.setAttribute('cx', sx.toFixed(1));
         secDot.setAttribute('cy', sy.toFixed(1));
         secDot.removeAttribute('hidden');
       }
-      if (secPt) {
-        valText += ` · ${meta.secondaryLabel} ${meta.formatSecondaryValue(secPt.val)}`;
-      }
+      if (secPt) valText += ` \u00b7 ${meta.secondaryLabel} ${meta.formatSecondaryValue(secPt.val)}`;
     }
 
     if (tip) {
-      tip.textContent = `${timeStr} • ${valText}`;
-      const pctX = (px / 360) * 100;
+      tip.textContent = `${timeStr} \u00b7 ${valText}`;
+      const pctX = (px / meta.W) * 100;
       tip.style.left = `${pctX.toFixed(2)}%`;
-      tip.style.transform = px > 210 ? 'translateX(calc(-100% - 8px))' : 'translateX(8px)';
+      tip.style.transform = pctX > 58 ? 'translateX(calc(-100% - 8px))' : 'translateX(8px)';
       tip.hidden = false;
     }
   }
 
   function initChartHoverDelegation() {
-    const grid = document.querySelector('.health-charts-grid');
-    if (!grid) return;
-
-    grid.addEventListener('mousemove', (e) => {
-      const wrap = e.target.closest('.chart-canvas-wrap[data-chart-id]');
-      if (!wrap) {
-        if (hoveredChart) {
-          hoveredChart = null;
-          hideAllChartTooltips();
-        }
-        return;
-      }
-      const chartId = wrap.dataset.chartId;
-      if (hoveredChart && hoveredChart.chartId !== chartId) {
-        const prev = document.querySelector(`.chart-canvas-wrap[data-chart-id="${CSS.escape(hoveredChart.chartId)}"]`);
-        hideChartOverlay(prev);
-      }
-      hoveredChart = { chartId, clientX: e.clientX, clientY: e.clientY };
-      updateChartHoverOverlay(chartId, e.clientX);
+    const host = document.getElementById('tmDeviceChartHost');
+    if (!host) return;
+    host.addEventListener('mousemove', (e) => {
+      hoveredChart = { clientX: e.clientX };
+      updateChartHoverOverlay(e.clientX);
     });
-
-    grid.addEventListener('mouseleave', () => {
+    host.addEventListener('mouseleave', () => {
       hoveredChart = null;
-      hideAllChartTooltips();
-    });
-  }
-
-  function patchRadarChart(container, subsystems) {
-    if (!container) return;
-    const axes = [
-      { key: 'cpu', label: 'CPU' },
-      { key: 'gpu', label: 'GPU' },
-      { key: 'memory', label: 'RAM' },
-      { key: 'storage', label: 'Storage' },
-      { key: 'cleanliness', label: 'Clean' },
-      { key: 'privacy', label: 'Privacy' }
-    ];
-    const cx = 160;
-    const cy = 122;
-    const maxR = 68;
-    const labelR = 88;
-
-    if (!container.querySelector('.radar-svg')) {
-      const ringMarkup = [0.33, 0.66, 1].map((scale) => {
-        const pts = axes
-          .map((_, i) => {
-            const ang = -Math.PI / 2 + i * (Math.PI / 3);
-            const x = cx + Math.cos(ang) * maxR * scale;
-            const y = cy + Math.sin(ang) * maxR * scale;
-            return `${x.toFixed(1)},${y.toFixed(1)}`;
-          })
-          .join(' ');
-        return `<polygon class="radar-ring" points="${pts}" />`;
-      }).join('');
-
-      const spokesMarkup = axes.map((ax, i) => {
-        const ang = -Math.PI / 2 + i * (Math.PI / 3);
-        const x2 = cx + Math.cos(ang) * maxR;
-        const y2 = cy + Math.sin(ang) * maxR;
-        const lx = cx + Math.cos(ang) * labelR;
-        const ly = cy + Math.sin(ang) * labelR;
-        const cos = Math.cos(ang);
-        const anchor = Math.abs(cos) < 0.2 ? 'middle' : (cos > 0 ? 'start' : 'end');
-        return `
-          <line class="radar-axis" x1="${cx}" y1="${cy}" x2="${x2.toFixed(1)}" y2="${y2.toFixed(1)}" />
-          <text class="radar-label" data-axis-key="${ax.key}" x="${lx.toFixed(1)}" y="${ly.toFixed(1)}" text-anchor="${anchor}" dominant-baseline="central"></text>
-        `;
-      }).join('');
-
-      const dotsMarkup = axes
-        .map((ax) => `<circle class="radar-dot" data-axis-key="${ax.key}" cx="${cx}" cy="${cy}" r="3.2" />`)
-        .join('');
-
-      container.innerHTML = `
-        <svg class="radar-svg" viewBox="0 0 320 244" role="img" aria-label="6-pillar PC health balance radar">
-          ${ringMarkup}
-          ${spokesMarkup}
-          <polygon class="radar-shape" points="" />
-          ${dotsMarkup}
-        </svg>
-      `;
-    }
-
-    const svg = container.querySelector('.radar-svg');
-    const dataPts = axes.map((ax, i) => {
-      const ang = -Math.PI / 2 + i * (Math.PI / 3);
-      const val = Math.min(100, Math.max(0, Math.round(Number(subsystems?.[ax.key] ?? 80))));
-      const labelEl = svg.querySelector(`.radar-label[data-axis-key="${ax.key}"]`);
-      if (labelEl) labelEl.textContent = `${ax.label} ${val}%`;
-      const frac = Math.min(100, Math.max(0, Number(subsystems?.[ax.key] ?? 80))) / 100;
-      return {
-        key: ax.key,
-        x: cx + Math.cos(ang) * maxR * frac,
-        y: cy + Math.sin(ang) * maxR * frac
-      };
-    });
-
-    const dataPoly = dataPts.map((pt) => `${pt.x.toFixed(1)},${pt.y.toFixed(1)}`).join(' ');
-    const shapeEl = svg.querySelector('.radar-shape');
-    if (shapeEl) shapeEl.setAttribute('points', dataPoly);
-    dataPts.forEach((pt) => {
-      const dot = svg.querySelector(`.radar-dot[data-axis-key="${pt.key}"]`);
-      if (dot) {
-        dot.setAttribute('cx', pt.x.toFixed(1));
-        dot.setAttribute('cy', pt.y.toFixed(1));
-      }
+      hideChartOverlay(host.querySelector('.chart-canvas-wrap'));
     });
   }
 
@@ -2136,7 +1829,7 @@
       else if (gpuMetrics.tempC >= 80) gpuScore -= 18;
       else if (gpuMetrics.tempC >= 72) gpuScore -= 8;
     }
-    if (gpuMetrics.vramTotalMB && gpuMetrics.vramTotalMB > 0 && gpuMetrics.vramUsedMB !== null) {
+    if (gpuMetrics.vramTotalMB && gpuMetrics.vramUsedMB !== null) {
       const ratio = gpuMetrics.vramUsedMB / gpuMetrics.vramTotalMB;
       if (ratio >= 0.9) gpuScore -= 15;
       else if (ratio >= 0.8) gpuScore -= 8;
@@ -2176,14 +1869,7 @@
     const cleanScore = typeof existing.cleanliness === 'number' ? existing.cleanliness : 90;
     const privScore = typeof existing.privacy === 'number' ? existing.privacy : 90;
 
-    h.subsystems = {
-      cpu: cpuScore,
-      gpu: gpuScore,
-      memory: memScore,
-      storage: storScore,
-      cleanliness: cleanScore,
-      privacy: privScore
-    };
+    h.subsystems = { cpu: cpuScore, gpu: gpuScore, memory: memScore, storage: storScore, cleanliness: cleanScore, privacy: privScore };
     h.overallScore = clamp((cpuScore + gpuScore + memScore + storScore + cleanScore + privScore) / 6);
   }
 
@@ -2199,9 +1885,8 @@
       const row = el.children[i];
       const dt = row.querySelector('dt');
       const dd = row.querySelector('dd');
-      const [k, v] = pairs[i];
-      const kStr = k === null || k === undefined ? '' : String(k);
-      const vStr = v === null || v === undefined ? '' : String(v);
+      const kStr = String(pairs[i][0] ?? '');
+      const vStr = String(pairs[i][1] ?? '');
       if (dt && dt.textContent !== kStr) dt.textContent = kStr;
       if (dd && dd.textContent !== vStr) dd.textContent = vStr;
     }
@@ -2209,21 +1894,21 @@
 
   function patchSubsystemsList(listEl, subRows) {
     if (!listEl) return;
-    if (listEl.children.length !== subRows.length || !listEl.querySelector('.subsystem-row')) {
+    if (listEl.children.length !== subRows.length) {
       listEl.innerHTML = subRows.map((item) => {
         const s = Math.min(100, Math.max(0, Math.round(Number(item.score) || 0)));
         const tone = scoreTone(s);
-        const toneCls = tone === 'ok' ? '' : ` tone-${tone}`;
+        const valCls = tone === 'ok' ? '' : ` tone-${tone}`;
+        const barCls = tone === 'danger' ? ' tone-danger' : '';
         return `
-          <div class="subsystem-row" data-score="${s}">
+          <div class="subsystem-row">
             <div class="subsystem-top">
               <span class="subsystem-name">${escapeHtml(item.label)}</span>
-              <span class="subsystem-val">${s}%</span>
+              <span class="subsystem-val${valCls}">${s}</span>
             </div>
             <div class="subsystem-bar-track" aria-hidden="true">
-              <div class="subsystem-bar-fill${toneCls}" style="--bar-pct: ${s}%"></div>
+              <div class="subsystem-bar-fill${barCls}" style="--bar-pct: ${s}%"></div>
             </div>
-            <div class="subsystem-detail">${escapeHtml(item.detail)}</div>
           </div>
         `;
       }).join('');
@@ -2231,27 +1916,19 @@
     }
 
     for (let i = 0; i < subRows.length; i++) {
-      const item = subRows[i];
-      const row = listEl.children[i];
-      const s = Math.min(100, Math.max(0, Math.round(Number(item.score) || 0)));
+      const s = Math.min(100, Math.max(0, Math.round(Number(subRows[i].score) || 0)));
       const tone = scoreTone(s);
-      const toneCls = tone === 'ok' ? '' : ` tone-${tone}`;
-
-      row.dataset.score = String(s);
-      const nameEl = row.querySelector('.subsystem-name');
+      const row = listEl.children[i];
       const valEl = row.querySelector('.subsystem-val');
       const fillEl = row.querySelector('.subsystem-bar-fill');
-      const detailEl = row.querySelector('.subsystem-detail');
-
-      if (nameEl && nameEl.textContent !== item.label) nameEl.textContent = item.label;
-      const valText = `${s}%`;
-      if (valEl && valEl.textContent !== valText) valEl.textContent = valText;
+      if (valEl) {
+        valEl.textContent = String(s);
+        valEl.className = `subsystem-val${tone === 'ok' ? '' : ` tone-${tone}`}`;
+      }
       if (fillEl) {
-        const nextCls = `subsystem-bar-fill${toneCls}`;
-        if (fillEl.className !== nextCls) fillEl.className = nextCls;
+        fillEl.className = `subsystem-bar-fill${tone === 'danger' ? ' tone-danger' : ''}`;
         fillEl.style.setProperty('--bar-pct', `${s}%`);
       }
-      if (detailEl && detailEl.textContent !== item.detail) detailEl.textContent = item.detail;
     }
   }
 
@@ -2269,12 +1946,10 @@
     if (!coresEl) return;
     if (!Array.isArray(perCorePct) || perCorePct.length === 0) {
       coresEl.hidden = true;
-      if (coresEl.children.length > 0) coresEl.innerHTML = '';
       return;
     }
 
     coresEl.hidden = false;
-    coresEl.classList.toggle('is-dense', perCorePct.length > 16);
     coresEl.style.setProperty('--core-cols', String(computeCoreGridCols(perCorePct.length)));
 
     if (coresEl.children.length === perCorePct.length) {
@@ -2283,27 +1958,22 @@
         const col = coresEl.children[i];
         const fill = col.querySelector('.core-bar-fill');
         const txt = col.querySelector('.core-bar-pct');
-        const nextTitle = `Thread ${i}: ${pct}%`;
-        if (col.title !== nextTitle) col.title = nextTitle;
         if (fill) {
           fill.style.setProperty('--core-pct', `${Math.max(3, pct)}%`);
-          const nextCls = `core-bar-fill${pct >= 85 ? ' tone-danger' : (pct >= 65 ? ' tone-warn' : '')}`;
-          if (fill.className !== nextCls) fill.className = nextCls;
+          fill.className = `core-bar-fill${pct >= 85 ? ' tone-danger' : ''}`;
         }
-        const pctText = `${pct}%`;
-        if (txt && txt.textContent !== pctText) txt.textContent = pctText;
+        if (txt && txt.textContent !== `${pct}%`) txt.textContent = `${pct}%`;
       }
       return;
     }
 
     coresEl.innerHTML = perCorePct.map((rawPct, i) => {
       const pct = Math.min(100, Math.max(0, Math.round(Number(rawPct) || 0)));
-      const toneCls = pct >= 85 ? ' tone-danger' : (pct >= 65 ? ' tone-warn' : '');
       return `
         <div class="core-bar-col" title="Thread ${i}: ${pct}%">
           <span class="core-bar-label">T${i}</span>
           <div class="core-bar-track" aria-hidden="true">
-            <div class="core-bar-fill${toneCls}" style="--core-pct: ${Math.max(3, pct)}%"></div>
+            <div class="core-bar-fill${pct >= 85 ? ' tone-danger' : ''}" style="--core-pct: ${Math.max(3, pct)}%"></div>
           </div>
           <span class="core-bar-pct">${pct}%</span>
         </div>
@@ -2314,19 +1984,17 @@
   function renderGpuVramBar(gpuMetrics, hwGpu) {
     const wrap = document.getElementById('healthGpuVramBar');
     if (!wrap) return;
-
     if (!wrap.querySelector('.vram-bar-head')) {
       wrap.innerHTML = `
         <div class="vram-bar-head">
           <span class="vram-label"></span>
-          <strong class="vram-val"></strong>
+          <span class="vram-val"></span>
         </div>
         <div class="vram-bar-track" aria-hidden="true" hidden>
           <div class="vram-bar-fill"></div>
         </div>
       `;
     }
-
     const labelEl = wrap.querySelector('.vram-label');
     const valEl = wrap.querySelector('.vram-val');
     const trackEl = wrap.querySelector('.vram-bar-track');
@@ -2334,74 +2002,79 @@
 
     if (gpuMetrics.vramTotalMB && gpuMetrics.vramUsedMB !== null) {
       const pct = Math.min(100, Math.max(0, (gpuMetrics.vramUsedMB / gpuMetrics.vramTotalMB) * 100));
-      const toneCls = pct >= 90 ? ' tone-danger' : (pct >= 78 ? ' tone-warn' : '');
       if (labelEl) labelEl.textContent = 'Dedicated VRAM';
       if (valEl) valEl.textContent = `${formatMB(gpuMetrics.vramUsedMB)} / ${formatMB(gpuMetrics.vramTotalMB)} (${Math.round(pct)}%)`;
       if (trackEl) trackEl.hidden = false;
       if (fillEl) {
-        fillEl.className = `vram-bar-fill${toneCls}`;
+        fillEl.className = `vram-bar-fill${pct >= 90 ? ' tone-danger' : ''}`;
         fillEl.style.setProperty('--vram-pct', `${Math.max(2, pct).toFixed(1)}%`);
       }
       return;
     }
 
     if (trackEl) trackEl.hidden = true;
-    if (gpuMetrics.vramTotalMB) {
-      if (labelEl) labelEl.textContent = 'Adapter Memory';
-      if (valEl) valEl.textContent = formatMB(gpuMetrics.vramTotalMB);
-      return;
+    if (labelEl) labelEl.textContent = gpuMetrics.vramTotalMB ? 'Adapter memory' : 'Memory model';
+    if (valEl) {
+      valEl.textContent = gpuMetrics.vramTotalMB
+        ? formatMB(gpuMetrics.vramTotalMB)
+        : (hwGpu?.isDiscrete === false ? 'Shared system memory' : 'WDDM graphics memory');
     }
-
-    const modeLabel = hwGpu?.isDiscrete === false ? 'Shared System Memory (iGPU)' : 'WDDM Graphics Memory';
-    if (labelEl) labelEl.textContent = 'Memory Model';
-    if (valEl) valEl.textContent = modeLabel;
   }
 
-  function renderTopProcsCardList(procs) {
-    const listEl = document.getElementById('healthTopProcs');
-    if (!listEl) return;
-    const top5 = (Array.isArray(procs) ? procs : []).slice(0, 5);
-    if (top5.length === 0) {
-      if (!listEl.querySelector('.section-hint')) {
-        listEl.innerHTML = '<div class="section-hint">No active process memory snapshot.</div>';
-      }
-      return;
-    }
-
-    const peakMb = Math.max(1, ...top5.map((p) => Number(p.mb) || 0));
-    const existingRows = listEl.querySelectorAll('.top-proc-row');
-    if (existingRows.length !== top5.length) {
-      listEl.innerHTML = top5.map((proc) => {
-        const mb = Number(proc.mb) || 0;
-        const pct = Math.min(100, Math.max(3, (mb / peakMb) * 100));
-        return `
-          <div class="top-proc-row">
-            <span class="top-proc-name" title="${escapeHtml(proc.name)}">${escapeHtml(proc.name)}</span>
-            <div class="top-proc-track" aria-hidden="true">
-              <div class="top-proc-fill" style="--proc-pct: ${pct.toFixed(1)}%"></div>
-            </div>
-            <span class="top-proc-val">${escapeHtml(formatMB(mb))}</span>
+  function renderMemSubView(mem, memUsedPct, memCachePct, procs) {
+    const allocHost = document.getElementById('healthMemAllocBar');
+    if (allocHost) {
+      if (!allocHost.querySelector('.segmented-usage-bar')) {
+        allocHost.innerHTML = `
+          <div class="segmented-usage-bar" aria-label="Memory allocation">
+            <div class="seg-part-primary" style="inline-size: 0%"></div>
+            <div class="seg-part-cache" style="inline-size: 0%"></div>
+          </div>
+          <div class="seg-legend">
+            <span class="seg-legend-item"><span class="seg-swatch seg-part-primary"></span><span class="seg-text-used"></span></span>
+            <span class="seg-legend-item"><span class="seg-swatch seg-part-cache"></span><span class="seg-text-cache"></span></span>
+            <span class="seg-legend-item"><span class="seg-text-free"></span></span>
           </div>
         `;
-      }).join('');
-      return;
+      }
+      const pBar = allocHost.querySelector('.seg-part-primary');
+      const cBar = allocHost.querySelector('.seg-part-cache');
+      if (pBar) pBar.style.inlineSize = `${memUsedPct.toFixed(1)}%`;
+      if (cBar) cBar.style.inlineSize = `${memCachePct.toFixed(1)}%`;
+      const uTxt = allocHost.querySelector('.seg-text-used');
+      const cTxt = allocHost.querySelector('.seg-text-cache');
+      const fTxt = allocHost.querySelector('.seg-text-free');
+      if (uTxt) uTxt.textContent = `In use ${((Number(mem.usedMB) || 0) / 1024).toFixed(1)} GB`;
+      if (cTxt) cTxt.textContent = `Cached ${((Number(mem.cacheMB) || 0) / 1024).toFixed(1)} GB`;
+      if (fTxt) fTxt.textContent = `Free ${((Number(mem.freeMB) || 0) / 1024).toFixed(1)} GB`;
     }
 
-    for (let i = 0; i < top5.length; i++) {
-      const proc = top5[i];
-      const row = existingRows[i];
-      const mb = Number(proc.mb) || 0;
-      const pct = Math.min(100, Math.max(3, (mb / peakMb) * 100));
-      const nameEl = row.querySelector('.top-proc-name');
-      const fillEl = row.querySelector('.top-proc-fill');
-      const valEl = row.querySelector('.top-proc-val');
-      if (nameEl) {
-        if (nameEl.textContent !== proc.name) nameEl.textContent = proc.name;
-        if (nameEl.title !== proc.name) nameEl.title = proc.name;
+    const listEl = document.getElementById('healthTopProcs');
+    if (!listEl) return;
+    const top6 = (Array.isArray(procs) ? procs : []).slice(0, 6);
+    if (!top6.length) {
+      listEl.innerHTML = '<div class="caption-text">No process memory snapshot.</div>';
+      return;
+    }
+    if (listEl.children.length !== top6.length || !listEl.querySelector('.proc-row')) {
+      listEl.innerHTML = top6.map((p) => `
+        <div class="proc-row">
+          <span class="proc-name" title="${escapeHtml(p.name)}">${escapeHtml(p.name)}</span>
+          <span class="proc-mem">${escapeHtml(formatMB(p.mb))}</span>
+        </div>
+      `).join('');
+      return;
+    }
+    for (let i = 0; i < top6.length; i++) {
+      const row = listEl.children[i];
+      const nEl = row.querySelector('.proc-name');
+      const mEl = row.querySelector('.proc-mem');
+      if (nEl && nEl.textContent !== top6[i].name) {
+        nEl.textContent = top6[i].name;
+        nEl.title = top6[i].name;
       }
-      if (fillEl) fillEl.style.setProperty('--proc-pct', `${pct.toFixed(1)}%`);
-      const valText = formatMB(mb);
-      if (valEl && valEl.textContent !== valText) valEl.textContent = valText;
+      const nextM = formatMB(top6[i].mb);
+      if (mEl && mEl.textContent !== nextM) mEl.textContent = nextM;
     }
   }
 
@@ -2413,25 +2086,19 @@
     if (!items) {
       const totalBytes = Number(st.totalBytes || sys.diskTotal) || 0;
       const freeBytes = Number(st.freeBytes ?? sys.diskFree) || 0;
-      const usedBytes = Math.max(0, totalBytes - freeBytes);
-      const usedPct = totalBytes > 0 ? Math.round((usedBytes / totalBytes) * 100) : 0;
       if (totalBytes > 0) {
-        items = [{ letter: 'C:', label: 'Windows', totalBytes, freeBytes, usedBytes, usedPct }];
+        items = [{ letter: 'C:', label: 'Windows', totalBytes, freeBytes, usedPct: Math.round(((totalBytes - freeBytes) / totalBytes) * 100) }];
       } else {
         items = [];
       }
     }
-
-    if (items.length === 0) {
-      if (listEl.children.length > 0) listEl.innerHTML = '';
+    if (!items.length) {
+      listEl.innerHTML = '';
       return;
     }
-
-    const existingRows = listEl.querySelectorAll('.drive-mini-row');
-    if (existingRows.length !== items.length) {
+    if (listEl.children.length !== items.length) {
       listEl.innerHTML = items.map((d) => {
         const usedPct = Math.min(100, Math.max(0, Math.round(Number(d.usedPct) || 0)));
-        const toneCls = usedPct >= 92 ? ' tone-danger' : (usedPct >= 82 ? ' tone-warn' : '');
         const rawLetter = String(d.letter || 'C:').replace(/\\+$/, '');
         const letter = rawLetter.endsWith(':') ? rawLetter : `${rawLetter}:`;
         const label = d.label ? `${letter} ${d.label}` : letter;
@@ -2442,132 +2109,89 @@
               <span class="drive-mini-stats">${escapeHtml(formatBytes(d.freeBytes))} free / ${escapeHtml(formatBytes(d.totalBytes))} (${usedPct}%)</span>
             </div>
             <div class="drive-mini-track" aria-hidden="true">
-              <div class="drive-mini-fill${toneCls}" style="--drive-pct: ${Math.max(2, usedPct)}%"></div>
+              <div class="drive-mini-fill${usedPct >= 92 ? ' tone-danger' : ''}" style="--drive-pct: ${Math.max(2, usedPct)}%"></div>
             </div>
           </div>
         `;
       }).join('');
       return;
     }
-
     for (let i = 0; i < items.length; i++) {
       const d = items[i];
-      const row = existingRows[i];
       const usedPct = Math.min(100, Math.max(0, Math.round(Number(d.usedPct) || 0)));
-      const toneCls = usedPct >= 92 ? ' tone-danger' : (usedPct >= 82 ? ' tone-warn' : '');
-      const rawLetter = String(d.letter || 'C:').replace(/\\+$/, '');
-      const letter = rawLetter.endsWith(':') ? rawLetter : `${rawLetter}:`;
-      const label = d.label ? `${letter} ${d.label}` : letter;
-      const statsText = `${formatBytes(d.freeBytes)} free / ${formatBytes(d.totalBytes)} (${usedPct}%)`;
-
-      const nameEl = row.querySelector('.drive-mini-name');
+      const row = listEl.children[i];
       const statsEl = row.querySelector('.drive-mini-stats');
       const fillEl = row.querySelector('.drive-mini-fill');
-      if (nameEl && nameEl.textContent !== label) nameEl.textContent = label;
-      if (statsEl && statsEl.textContent !== statsText) statsEl.textContent = statsText;
+      const nextStats = `${formatBytes(d.freeBytes)} free / ${formatBytes(d.totalBytes)} (${usedPct}%)`;
+      if (statsEl && statsEl.textContent !== nextStats) statsEl.textContent = nextStats;
       if (fillEl) {
-        const nextCls = `drive-mini-fill${toneCls}`;
-        if (fillEl.className !== nextCls) fillEl.className = nextCls;
+        fillEl.className = `drive-mini-fill${usedPct >= 92 ? ' tone-danger' : ''}`;
         fillEl.style.setProperty('--drive-pct', `${Math.max(2, usedPct)}%`);
       }
     }
   }
 
-  function renderBatteryCard(hw, h) {
-    const card = document.getElementById('healthBatteryCard');
-    if (!card) return;
-    const bat = h.battery || hw.battery || null;
-    const rawPct = bat?.pct ?? bat?.chargePct;
-    const hasBattery = Boolean(hw.hasBattery || bat?.present || typeof rawPct === 'number');
-    if (!hasBattery || !bat) {
-      card.hidden = true;
-      return;
+  function patchDeviceList(listEl, devices) {
+    if (!listEl) return;
+    if (listEl.children.length !== devices.length) {
+      listEl.innerHTML = devices.map((dev) => {
+        const isSel = dev.id === activeHealthDevice;
+        return `
+          <button
+            type="button"
+            class="tm-device-item${isSel ? ' active' : ''}"
+            data-device="${dev.id}"
+            role="tab"
+            aria-selected="${isSel}"
+            tabindex="${isSel ? '0' : '-1'}"
+          >
+            <svg class="tm-spark-svg" viewBox="0 0 48 28" aria-hidden="true">
+              <polygon class="tm-spark-area" points="" />
+              <polyline class="tm-spark-line" points="" />
+            </svg>
+            <span class="tm-device-copy">
+              <span class="tm-device-name">${escapeHtml(dev.name)}</span>
+              <span class="tm-device-stat">${escapeHtml(dev.stat)}</span>
+            </span>
+          </button>
+        `;
+      }).join('');
     }
 
-    card.hidden = false;
-    const pct = typeof rawPct === 'number' ? Math.min(100, Math.max(0, Math.round(rawPct))) : null;
-    document.getElementById('healthBatPct').textContent = pct !== null ? `${pct}%` : '--%';
+    for (let i = 0; i < devices.length; i++) {
+      const dev = devices[i];
+      const btn = listEl.children[i];
+      const isSel = dev.id === activeHealthDevice;
+      btn.classList.toggle('active', isSel);
+      btn.setAttribute('aria-selected', String(isSel));
+      btn.setAttribute('tabindex', isSel ? '0' : '-1');
+      btn.dataset.device = dev.id;
 
-    const badge = document.getElementById('healthBatBadge');
-    const statusText = String(bat.status || '');
-    const isCharging = Boolean(bat.charging ?? bat.isCharging);
-    const acOnline = Boolean(bat.acOnline ?? (isCharging || /plugged|ac|charging|full/i.test(statusText)));
-    const batTone = isCharging ? 'tag-ok' : (pct !== null && pct <= 20 ? 'tag-issue' : (acOnline ? 'tag-ok' : 'tag-warn'));
-    badge.className = `tag-badge ${batTone}`;
-    badge.textContent = statusText || (isCharging ? 'Charging' : (acOnline ? 'AC Power' : 'On Battery'));
+      const nameEl = btn.querySelector('.tm-device-name');
+      const statEl = btn.querySelector('.tm-device-stat');
+      if (nameEl && nameEl.textContent !== dev.name) nameEl.textContent = dev.name;
+      if (statEl && statEl.textContent !== dev.stat) statEl.textContent = dev.stat;
 
-    let healthStr = '--';
-    if (typeof bat.healthPct === 'number') healthStr = `${Math.round(bat.healthPct)}%`;
-    else if (bat.designCapacityMWh && bat.fullChargeCapacityMWh) {
-      healthStr = `${Math.round((bat.fullChargeCapacityMWh / bat.designCapacityMWh) * 100)}%`;
+      const pts = buildSparklinePoints(dev.series, dev.maxVal);
+      const lineEl = btn.querySelector('.tm-spark-line');
+      const areaEl = btn.querySelector('.tm-spark-area');
+      if (lineEl) lineEl.setAttribute('points', pts.line);
+      if (areaEl) areaEl.setAttribute('points', pts.area);
     }
-
-    const estMins = bat.estimatedMins ?? bat.estimatedMinutes;
-    patchMetaGrid(document.getElementById('healthBatMeta'), [
-      ['State', statusText || (isCharging ? 'Charging' : (acOnline ? 'Plugged In' : 'Discharging'))],
-      ['Power Source', acOnline ? 'AC Adapter' : 'Battery'],
-      ['Battery Health', healthStr],
-      ['Time Left', estMins ? formatUptime(estMins) : '--']
-    ]);
-  }
-
-  function patchRamChartCard(hostEl, { memUsedPct, memCachePct, memUsed, memCacheMB, memFreeMB, series }) {
-    if (!hostEl) return;
-    if (!hostEl.querySelector('.ram-usage-skeleton')) {
-      hostEl.innerHTML = `
-        <div class="segmented-usage-bar ram-usage-skeleton" aria-label="Memory allocation breakdown">
-          <div class="seg-part-primary" style="inline-size: 0%"></div>
-          <div class="seg-part-cache" style="inline-size: 0%"></div>
-        </div>
-        <div class="seg-legend">
-          <span class="seg-legend-item"><span class="seg-swatch seg-part-primary"></span><span class="seg-text-used"></span></span>
-          <span class="seg-legend-item"><span class="seg-swatch seg-part-cache"></span><span class="seg-text-cache"></span></span>
-          <span class="seg-legend-item"><span class="seg-text-free"></span></span>
-        </div>
-        <div class="ram-chart-slot"></div>
-      `;
-    }
-
-    const primaryBar = hostEl.querySelector('.segmented-usage-bar .seg-part-primary');
-    const cacheBar = hostEl.querySelector('.segmented-usage-bar .seg-part-cache');
-    const usedTextEl = hostEl.querySelector('.seg-text-used');
-    const cacheTextEl = hostEl.querySelector('.seg-text-cache');
-    const freeTextEl = hostEl.querySelector('.seg-text-free');
-    const chartSlot = hostEl.querySelector('.ram-chart-slot');
-
-    if (primaryBar) primaryBar.style.inlineSize = `${memUsedPct.toFixed(1)}%`;
-    if (cacheBar) cacheBar.style.inlineSize = `${memCachePct.toFixed(1)}%`;
-    if (usedTextEl) usedTextEl.textContent = `Used ${(memUsed / 1024).toFixed(1)} GB`;
-    if (cacheTextEl) cacheTextEl.textContent = `Cache ${(memCacheMB / 1024).toFixed(1)} GB`;
-    if (freeTextEl) freeTextEl.textContent = `Free ${(memFreeMB / 1024).toFixed(1)} GB`;
-
-    patchInteractiveChart(chartSlot, 'ram', series, {
-      maxVal: 100,
-      toneColor: 'var(--accent-text)',
-      primaryLabel: 'RAM',
-      formatValue: (v) => `${Math.round(v)}%`,
-      formatAxis: (v) => `${Math.round(v)}%`,
-      ariaLabel: `Memory usage history, current ${memUsedPct} percent`,
-      footerLeft: (stats) => stats
-        ? `Min ${Math.round(stats.minV)}% · Avg ${Math.round(stats.avgV)}% · Peak ${Math.round(stats.maxV)}%`
-        : 'Sampling...',
-      footerRight: `${MAX_HISTORY}s @ 1Hz`
-    });
   }
 
   function patchDiagList(diagEl, diagItems) {
     if (!diagEl) return;
     if (diagEl.children.length !== diagItems.length || !diagEl.querySelector('.diag-row')) {
       diagEl.innerHTML = diagItems.map((d) => {
-        const dotCls = d.tone === 'ok' ? '' : ` tone-${d.tone}`;
-        const badgeCls = d.tone === 'ok' ? 'tag-ok' : (d.tone === 'warn' ? 'tag-warn' : 'tag-issue');
+        const iconSvg = d.tone === 'danger' ? DIAG_DANGER_SVG : (d.tone === 'warn' ? DIAG_WARN_SVG : DIAG_OK_SVG);
         const actionMarkup = d.jumpTab
-          ? `<button class="btn btn-ghost btn-xs" type="button" data-jump-tab="${escapeHtml(d.jumpTab)}">${escapeHtml(d.jumpLabel)}</button>`
-          : `<span class="tag-badge ${badgeCls}">${escapeHtml(d.jumpLabel)}</span>`;
+          ? `<button class="btn-link" type="button" data-jump-tab="${escapeHtml(d.jumpTab)}">${escapeHtml(d.jumpLabel)}</button>`
+          : `<span class="diag-status${d.tone === 'ok' ? '' : ` tone-${d.tone}`}">${escapeHtml(d.jumpLabel)}</span>`;
         return `
           <div class="diag-row">
             <div class="diag-main">
-              <span class="diag-dot${dotCls}" aria-hidden="true"></span>
+              ${iconSvg}
               <div>
                 <div class="diag-title">${escapeHtml(d.title)}</div>
                 <div class="diag-detail">${escapeHtml(d.detail)}</div>
@@ -2579,41 +2203,13 @@
       }).join('');
       return;
     }
-
     for (let i = 0; i < diagItems.length; i++) {
       const d = diagItems[i];
       const row = diagEl.children[i];
-      const dotEl = row.querySelector('.diag-dot');
       const titleEl = row.querySelector('.diag-title');
       const detailEl = row.querySelector('.diag-detail');
-      const actionsEl = row.querySelector('.diag-actions');
-
-      const nextDotCls = `diag-dot${d.tone === 'ok' ? '' : ` tone-${d.tone}`}`;
-      if (dotEl && dotEl.className !== nextDotCls) dotEl.className = nextDotCls;
       if (titleEl && titleEl.textContent !== d.title) titleEl.textContent = d.title;
       if (detailEl && detailEl.textContent !== d.detail) detailEl.textContent = d.detail;
-
-      if (actionsEl) {
-        const existingBtn = actionsEl.querySelector('button[data-jump-tab]');
-        const existingBadge = actionsEl.querySelector('span.tag-badge');
-        const badgeCls = `tag-badge ${d.tone === 'ok' ? 'tag-ok' : (d.tone === 'warn' ? 'tag-warn' : 'tag-issue')}`;
-
-        if (d.jumpTab) {
-          if (existingBtn) {
-            if (existingBtn.dataset.jumpTab !== d.jumpTab) existingBtn.dataset.jumpTab = d.jumpTab;
-            if (existingBtn.textContent !== d.jumpLabel) existingBtn.textContent = d.jumpLabel;
-          } else {
-            actionsEl.innerHTML = `<button class="btn btn-ghost btn-xs" type="button" data-jump-tab="${escapeHtml(d.jumpTab)}">${escapeHtml(d.jumpLabel)}</button>`;
-          }
-        } else {
-          if (existingBadge) {
-            if (existingBadge.className !== badgeCls) existingBadge.className = badgeCls;
-            if (existingBadge.textContent !== d.jumpLabel) existingBadge.textContent = d.jumpLabel;
-          } else {
-            actionsEl.innerHTML = `<span class="${badgeCls}">${escapeHtml(d.jumpLabel)}</span>`;
-          }
-        }
-      }
     }
   }
 
@@ -2621,395 +2217,337 @@
     if (!scanData) return;
     const ctx = getHardwareContext();
     const { sys, hw, h } = ctx;
-    if (!h) {
-      patchOverallGauge(document.getElementById('healthOverallGauge'), sys.healthScore || 50);
-      return;
-    }
+    if (!h) return;
 
     const subs = h.subsystems || {};
-    const overall = typeof h.overallScore === 'number' ? h.overallScore : (sys.healthScore || 50);
+    const overall = Math.round(typeof h.overallScore === 'number' ? h.overallScore : (sys.healthScore || 50));
     const overallTone = scoreTone(overall);
-    const optScore = typeof sys.healthScore === 'number' ? sys.healthScore : overall;
+    const optScore = Math.round(typeof sys.healthScore === 'number' ? sys.healthScore : overall);
 
-    document.getElementById('healthSubtitle').textContent =
-      `${ctx.cpuShort} • ${ctx.gpuShort} • ${ctx.ramLabel} • ${formatCompactDisk(ctx.diskRaw)}`;
+    const subEl = document.getElementById('healthSubtitle');
+    if (subEl) subEl.textContent = 'Live hardware performance and diagnostics.';
 
-    patchOverallGauge(document.getElementById('healthOverallGauge'), overall);
+    const scoreNum = document.getElementById('healthOverallScore');
+    if (scoreNum) scoreNum.textContent = `${overall}`;
     const statusEl = document.getElementById('healthOverallStatus');
-    statusEl.className = `tag-badge ${overallTone === 'ok' ? 'tag-ok' : (overallTone === 'warn' ? 'tag-warn' : 'tag-issue')}`;
-    statusEl.textContent = overall >= 85 ? 'Optimal' : (overall >= 65 ? 'Good' : 'Needs Attention');
-    document.getElementById('healthOptSummary').textContent = `Optimization score: ${optScore}%`;
+    if (statusEl) {
+      statusEl.className = `health-score-status${overallTone === 'ok' ? '' : ` tone-${overallTone}`}`;
+      statusEl.textContent = overall >= 80 ? 'Good' : (overall >= 60 ? 'Fair' : 'Needs attention');
+    }
+    const optEl = document.getElementById('healthOptSummary');
+    if (optEl) optEl.textContent = `Optimization score: ${optScore}`;
 
-    const gpuMetrics = resolveGpuMetrics(h.gpu, hw.gpu);
-    const subRows = [
-      {
-        label: 'CPU',
-        score: subs.cpu ?? 85,
-        detail: `${h.cpu?.loadPct ?? 0}% load • Power: ${h.os?.powerPlan || sys.powerPlan || 'Balanced'}`
-      },
-      {
-        label: 'GPU',
-        score: subs.gpu ?? 85,
-        detail: gpuMetrics.tempC !== null
-          ? `${gpuMetrics.tempC.toFixed(1)}°C • ${gpuMetrics.vramUsedMB ?? 0}/${gpuMetrics.vramTotalMB ?? 0} MB VRAM`
-          : (gpuMetrics.loadPct !== null
-            ? `${Math.round(gpuMetrics.loadPct)}% PDH load • ${ctx.gpuShort}`
-            : ctx.gpuShort)
-      },
-      {
-        label: 'Memory',
-        score: subs.memory ?? 85,
-        detail: `${((h.memory?.usedMB || 0) / 1024).toFixed(1)} / ${((h.memory?.totalMB || ctx.ramTotalMB || 0) / 1024).toFixed(1)} GB (${h.memory?.usedPct ?? 0}% used)`
-      },
-      {
-        label: 'Storage',
-        score: subs.storage ?? 85,
-        detail: `${h.storage?.healthStatus || hw.storage?.healthStatus || 'Healthy'} • ${h.storage?.usedPct ?? 0}% used on C:`
-      },
-      {
-        label: 'Cleanliness',
-        score: subs.cleanliness ?? 85,
-        detail: `${h.os?.startupCount ?? 0} startup entries • Edge ${scanData.edge?.locked ? 'locked' : 'present'}`
-      },
-      {
-        label: 'Privacy & Security',
-        score: subs.privacy ?? 85,
-        detail: `Defender: ${h.os?.defenderRunning ? 'Active' : 'Stopped'} • ${h.os?.rebootPending ? 'Reboot pending' : 'Up to date'}`
-      }
-    ];
+    patchSubsystemsList(document.getElementById('healthSubsystemsList'), [
+      { label: 'CPU', score: subs.cpu ?? 85 },
+      { label: 'GPU', score: subs.gpu ?? 85 },
+      { label: 'Memory', score: subs.memory ?? 85 },
+      { label: 'Storage', score: subs.storage ?? 85 },
+      { label: 'Cleanliness', score: subs.cleanliness ?? 85 },
+      { label: 'Privacy', score: subs.privacy ?? 85 }
+    ]);
 
-    patchSubsystemsList(document.getElementById('healthSubsystemsList'), subRows);
-
-    // Card 1: CPU
+    // Gather device metrics
     const cpuLoad = Math.min(100, Math.max(0, Math.round(Number(h.cpu?.loadPct) || 0)));
-    const cpuTone = cpuLoad >= 85 ? 'danger' : (cpuLoad >= 65 ? 'warn' : 'ok');
     const cpuClock = h.cpu?.clockMHz || hw.cpu?.maxClockMHz || h.cpu?.maxClockMHz || '--';
     const cpuMaxClock = h.cpu?.maxClockMHz || hw.cpu?.maxClockMHz || '--';
     const cpuCores = h.cpu?.cores || hw.cpu?.cores || '--';
     const cpuThreads = h.cpu?.threads || h.cpu?.threadCount || hw.cpu?.threads || '--';
 
-    document.getElementById('healthCpuLoad').textContent = `${cpuLoad}%`;
-    const cpuBadge = document.getElementById('healthCpuBadge');
-    cpuBadge.className = `tag-badge ${cpuTone === 'ok' ? 'tag-ok' : (cpuTone === 'warn' ? 'tag-warn' : 'tag-issue')}`;
-    cpuBadge.textContent = `${cpuClock} MHz`;
-
-    patchInteractiveChart(document.getElementById('healthCpuChart'), 'cpu', healthHistory.cpu, {
-      maxVal: 100,
-      toneColor: 'var(--accent-text)',
-      primaryLabel: 'CPU',
-      formatValue: (v) => `${Math.round(v)}%`,
-      formatAxis: (v) => `${Math.round(v)}%`,
-      ariaLabel: `CPU load history, current ${cpuLoad} percent`,
-      footerLeft: (stats) => stats
-        ? `Min ${Math.round(stats.minV)}% · Avg ${Math.round(stats.avgV)}% · Peak ${Math.round(stats.maxV)}%`
-        : 'Sampling...',
-      footerRight: `${cpuCores}C / ${cpuThreads}T · ${h.cpu?.processCount || sys.processCount || '--'} procs`
-    });
-    renderPerCoreMatrix(h.cpu?.perCorePct);
-    patchMetaGrid(document.getElementById('healthCpuMeta'), [
-      ['Clock', `${cpuClock} / ${cpuMaxClock} MHz`],
-      ['Topology', `${cpuCores} Cores / ${cpuThreads} Threads`],
-      ['Uptime', formatUptime(h.cpu?.uptimeMinutes)],
-      ['Power Plan', h.os?.powerPlan || sys.powerPlan || 'Balanced']
-    ]);
-
-    // Card 2: GPU
-    const gpu = h.gpu || {};
-    const gpuTone = gpuMetrics.tempC === null ? 'ok' : (gpuMetrics.tempC >= 85 ? 'danger' : (gpuMetrics.tempC >= 76 ? 'warn' : 'ok'));
-    document.getElementById('healthGpuTemp').textContent = gpuMetrics.tempC !== null
-      ? `${gpuMetrics.tempC.toFixed(1)}°C`
-      : (gpuMetrics.loadPct !== null ? `${Math.round(gpuMetrics.loadPct)}%` : 'Active');
-    const gpuBadge = document.getElementById('healthGpuBadge');
-    gpuBadge.className = `tag-badge ${gpuTone === 'ok' ? 'tag-ok' : (gpuTone === 'warn' ? 'tag-warn' : 'tag-issue')}`;
-    if (gpuMetrics.tempC !== null && gpuMetrics.loadPct !== null) {
-      gpuBadge.textContent = `${Math.round(gpuMetrics.loadPct)}% Load`;
-    } else if (gpuMetrics.isPdh) {
-      gpuBadge.textContent = 'WDDM · PDH';
-    } else {
-      gpuBadge.textContent = hw.gpu?.isDiscrete === false ? 'iGPU · WDDM' : 'WDDM GPU';
-    }
-
-    const useTempPrimary = gpuMetrics.hasLiveSmi && healthHistory.gpuTemp.length > 0;
-    const gpuPrimarySeries = useTempPrimary ? healthHistory.gpuTemp : healthHistory.gpuLoad;
-    const gpuSecSeries = useTempPrimary && healthHistory.gpuLoad.length ? healthHistory.gpuLoad : null;
-    const gpuLegendRight = useTempPrimary
-      ? 'Solid: Temp · Dashed: Load'
-      : (gpuMetrics.isPdh ? 'Windows PDH Engine Load' : ctx.gpuShort);
-
-    patchInteractiveChart(document.getElementById('healthGpuChart'), 'gpu', gpuPrimarySeries, {
-      maxVal: 100,
-      toneColor: useTempPrimary ? toneColorVar(gpuTone) : 'var(--accent-text)',
-      secondarySeries: gpuSecSeries,
-      secondaryColor: 'var(--accent-text)',
-      primaryLabel: useTempPrimary ? 'Temp' : 'Load',
-      secondaryLabel: useTempPrimary ? 'Load' : '',
-      formatValue: (v) => useTempPrimary ? `${v.toFixed(1)}°C` : `${Math.round(v)}%`,
-      formatSecondaryValue: (v) => `${Math.round(v)}%`,
-      formatAxis: (v) => `${Math.round(v)}${useTempPrimary ? '°' : '%'}`,
-      ariaLabel: 'GPU thermal and utilization history',
-      emptyText: 'WDDM active — live GPU utilization sensors unavailable',
-      footerLeft: (stats) => stats
-        ? (useTempPrimary
-          ? `Min ${stats.minV.toFixed(0)}°C · Avg ${stats.avgV.toFixed(0)}°C · Peak ${stats.maxV.toFixed(0)}°C`
-          : `Min ${Math.round(stats.minV)}% · Avg ${Math.round(stats.avgV)}% · Peak ${Math.round(stats.maxV)}%`)
-        : 'No sensor history',
-      footerRight: gpuLegendRight
-    });
-    renderGpuVramBar(gpuMetrics, hw.gpu);
-
-    const powerStr = gpu.powerDrawW !== null && gpu.powerDrawW !== undefined
-      ? `${gpu.powerDrawW}W / ${gpu.powerLimitW ?? '--'}W`
-      : (gpu.powerLimitW ? `Limit ${gpu.powerLimitW}W` : (hw.gpu?.supportsHags ? 'HAGS Ready' : '--'));
-    const clockOrRefresh = gpu.clockCoreMHz
-      ? `${gpu.clockCoreMHz} / ${gpu.clockMemMHz ?? '--'} MHz`
-      : (hw.gpu?.refreshHz ? `${hw.gpu.refreshHz} Hz display` : '--');
-
-    patchMetaGrid(document.getElementById('healthGpuMeta'), [
-      ['Adapter', ctx.gpuShort],
-      [gpu.clockCoreMHz ? 'Clocks' : 'Display', clockOrRefresh],
-      [gpu.fanPct !== null && gpu.fanPct !== undefined ? 'Fan Speed' : 'Power / HAGS',
-        gpu.fanPct !== null && gpu.fanPct !== undefined ? `${gpu.fanPct}%` : powerStr],
-      ['Driver', gpu.driverVersion || hw.gpu?.driverVersion || '--']
-    ]);
-
-    // Card 3: Memory
     const mem = h.memory || {};
     const memTotal = Math.max(1, Number(mem.totalMB || ctx.ramTotalMB) || 1);
     const memUsed = Math.max(0, Number(mem.usedMB) || 0);
-    const rawMemUsedPct = typeof mem.usedPct === 'number' ? mem.usedPct : Math.round((memUsed / memTotal) * 100);
-    const memUsedPct = Math.min(100, Math.max(0, Math.round(Number(rawMemUsedPct) || 0)));
+    const memUsedPct = Math.min(100, Math.max(0, Math.round(typeof mem.usedPct === 'number' ? mem.usedPct : (memUsed / memTotal) * 100)));
     const memCacheMB = Math.max(0, Number(mem.cacheMB) || 0);
     const memCachePct = Math.min(Math.max(0, 100 - memUsedPct), (memCacheMB / memTotal) * 100);
-    const memTone = memUsedPct >= 88 ? 'danger' : (memUsedPct >= 75 ? 'warn' : 'ok');
 
-    document.getElementById('healthRamPct').textContent = `${memUsedPct}%`;
-    const ramBadge = document.getElementById('healthRamBadge');
-    ramBadge.className = `tag-badge ${memTone === 'ok' ? 'tag-ok' : (memTone === 'warn' ? 'tag-warn' : 'tag-issue')}`;
-    ramBadge.textContent = `${(memUsed / 1024).toFixed(1)} / ${(memTotal / 1024).toFixed(1)} GB`;
-
-    patchRamChartCard(document.getElementById('healthRamChart'), {
-      memUsedPct,
-      memCachePct,
-      memUsed,
-      memCacheMB,
-      memFreeMB: Number(mem.freeMB) || 0,
-      series: healthHistory.ram
-    });
-
-    const ramConfigValue = ctx.hw.ram?.configLabel
-      || (ctx.ramSpeed
-        ? `${ctx.ddrType ? `${ctx.ddrType}-` : ''}${ctx.ramSpeed}${ctx.ddrType ? '' : ' MHz'}`
-        : '--');
-    patchMetaGrid(document.getElementById('healthRamMeta'), [
-      ['Available', `${((Number(mem.availableMB) || 0) / 1024).toFixed(1)} GB`],
-      ['Non-Paged Pool', `${mem.nonPagedPoolMB ?? 0} MB`],
-      ['Committed', `${((Number(mem.committedMB) || 0) / 1024).toFixed(1)} / ${((Number(mem.commitLimitMB) || 0) / 1024).toFixed(1)} GB`],
-      ['Config', ramConfigValue]
-    ]);
-    renderTopProcsCardList(h.topProcesses || sys.topRamProcs);
-
-    // Card 4: Storage & All Drives
     const st = h.storage || {};
     const stFree = Math.max(0, Number(st.freeBytes ?? sys.diskFree) || 0);
     const stJunk = Math.max(0, Number(st.junkBytes ?? h.os?.junkBytes) || 0);
     const stHealth = st.healthStatus || hw.storage?.healthStatus || 'Healthy';
     const stHealthy = String(stHealth) === 'Healthy';
-
-    document.getElementById('healthDiskFree').textContent = `${formatBytes(stFree)} Free`;
-    const diskBadge = document.getElementById('healthDiskBadge');
-    diskBadge.className = `tag-badge ${stHealthy ? 'tag-ok' : 'tag-issue'}`;
-    diskBadge.textContent = hw.storage?.osBusType ? `${stHealth} · ${hw.storage.osBusType}` : stHealth;
-
-    renderDrivesList(st.drives || hw.storage?.drives, st, sys);
-
     const diskMaxVal = niceScaleMax(healthHistory.diskRead, healthHistory.diskWrite, 2);
-    const peakWrite = healthHistory.diskWrite.length
-      ? Math.max(...healthHistory.diskWrite.map((p) => Number(p.val) || 0))
-      : 0;
-    patchInteractiveChart(document.getElementById('healthDiskChart'), 'disk', healthHistory.diskRead, {
-      maxVal: diskMaxVal,
-      toneColor: 'var(--accent-text)',
-      secondarySeries: healthHistory.diskWrite,
-      secondaryColor: 'var(--warning)',
-      primaryLabel: 'Read',
-      secondaryLabel: 'Write',
-      formatValue: formatRateMBps,
-      formatSecondaryValue: formatRateMBps,
-      formatAxis: (v) => (v >= 10 || v === 0 ? `${Math.round(v)}` : v.toFixed(1)),
-      ariaLabel: 'Disk read and write throughput history in MB per second',
-      footerLeft: (stats) => stats
-        ? `Read Avg ${formatRateMBps(stats.avgV)} · Peak R ${formatRateMBps(stats.maxV)} / W ${formatRateMBps(peakWrite)}`
-        : 'Sampling I/O...',
-      footerRight: 'Solid: Read · Dashed: Write'
-    });
-    patchMetaGrid(document.getElementById('healthDiskMeta'), [
-      ['OS Drive', formatCompactDisk(ctx.diskRaw)],
-      ['Disk Active', `${st.activePct ?? 0}%`],
-      ['Throughput', `R ${formatRateMBps(st.readMBps)} / W ${formatRateMBps(st.writeMBps)}`],
-      ['Reclaimable', formatBytes(stJunk)]
-    ]);
 
-    // Card 5: Network Real-Time
     const net = h.network || {};
     const rxKBps = Number(net.rxKBps) || 0;
     const txKBps = Number(net.txKBps) || 0;
-    const netConnType = hw.network?.connectionType || net.connectionType || net.status || 'Up';
+    const netMaxVal = niceScaleMax(healthHistory.netRx, healthHistory.netTx, 16);
+    const netConnType = hw.network?.connectionType || net.connectionType || net.status || 'Connected';
     const netLinkSpeed = hw.network?.linkSpeed || net.linkSpeed || '--';
 
-    document.getElementById('healthNetSpeed').textContent = `↓ ${formatRateKBps(rxKBps)} · ↑ ${formatRateKBps(txKBps)}`;
-    const netBadge = document.getElementById('healthNetBadge');
-    netBadge.className = `tag-badge ${/up|connected/i.test(String(net.status || hw.network?.status || 'Up')) ? 'tag-ok' : 'tag-warn'}`;
-    netBadge.textContent = `${netConnType} · ${netLinkSpeed}`;
+    const gpu = h.gpu || {};
+    const gpuMetrics = resolveGpuMetrics(gpu, hw.gpu);
+    const useTempPrimary = gpuMetrics.hasLiveSmi && healthHistory.gpuTemp.length > 0;
 
-    const netMaxVal = niceScaleMax(healthHistory.netRx, healthHistory.netTx, 16);
-    const peakTx = healthHistory.netTx.length
-      ? Math.max(...healthHistory.netTx.map((p) => Number(p.val) || 0))
-      : 0;
-    patchInteractiveChart(document.getElementById('healthNetChart'), 'net', healthHistory.netRx, {
-      maxVal: netMaxVal,
-      toneColor: 'var(--accent-text)',
-      secondarySeries: healthHistory.netTx,
-      secondaryColor: 'var(--warning)',
-      primaryLabel: 'Down',
-      secondaryLabel: 'Up',
-      formatValue: formatRateKBps,
-      formatSecondaryValue: formatRateKBps,
-      formatAxis: (v) => {
-        if (v <= 0) return '0';
-        if (v >= 1024) return `${(v / 1024).toFixed(v % 1024 === 0 ? 0 : 1)}M`;
-        return `${Math.round(v)}K`;
-      },
-      ariaLabel: 'Network receive and transmit throughput history',
-      footerLeft: (stats) => stats
-        ? `Avg ↓ ${formatRateKBps(stats.avgV)} · Peak ↓ ${formatRateKBps(stats.maxV)} / ↑ ${formatRateKBps(peakTx)}`
-        : 'Sampling network...',
-      footerRight: 'Solid: Down (Rx) · Dashed: Up (Tx)'
-    });
-    patchMetaGrid(document.getElementById('healthNetMeta'), [
-      ['Adapter', shortNicName(ctx.netAdapter)],
-      ['Link', `${netConnType} (${netLinkSpeed})`],
-      ['Download', formatRateKBps(rxKBps)],
-      ['Upload', formatRateKBps(txKBps)]
-    ]);
+    const bat = h.battery || hw.battery || null;
+    const hasBattery = Boolean(hw.hasBattery || bat?.present || typeof (bat?.pct ?? bat?.chargePct) === 'number');
 
-    // Card 6: Battery (laptops only)
-    renderBatteryCard(hw, h);
+    const devices = [
+      { id: 'cpu', name: 'CPU', stat: `${cpuLoad}%  ${cpuClock} MHz`, series: healthHistory.cpu, maxVal: 100 },
+      { id: 'memory', name: 'Memory', stat: `${(memUsed / 1024).toFixed(1)}/${(memTotal / 1024).toFixed(1)} GB (${memUsedPct}%)`, series: healthHistory.ram, maxVal: 100 },
+      { id: 'disk', name: 'Disk (C:)', stat: `${st.activePct ?? 0}%  ${formatRateMBps(st.readMBps)}`, series: healthHistory.diskRead, maxVal: diskMaxVal },
+      { id: 'network', name: 'Network', stat: `\u2193 ${formatRateKBps(rxKBps)}`, series: healthHistory.netRx, maxVal: netMaxVal },
+      {
+        id: 'gpu',
+        name: 'GPU',
+        stat: gpuMetrics.tempC !== null
+          ? `${Math.round(gpuMetrics.tempC)}\u00b0C${gpuMetrics.loadPct !== null ? `  ${Math.round(gpuMetrics.loadPct)}%` : ''}`
+          : (gpuMetrics.loadPct !== null ? `${Math.round(gpuMetrics.loadPct)}%` : 'Active'),
+        series: useTempPrimary ? healthHistory.gpuTemp : healthHistory.gpuLoad,
+        maxVal: 100
+      }
+    ];
+    if (hasBattery && bat) {
+      const bp = Math.round(Number(bat.pct ?? bat.chargePct) || 0);
+      devices.push({ id: 'battery', name: 'Battery', stat: `${bp}%`, series: healthHistory.bat, maxVal: 100 });
+    }
+    if (!devices.some((d) => d.id === activeHealthDevice)) activeHealthDevice = 'cpu';
 
-    // Radar Chart
-    patchRadarChart(document.getElementById('healthRadarChart'), subs);
+    patchDeviceList(document.getElementById('healthDeviceList'), devices);
 
-    // Diagnostics Checklist (includes VBS / Core Isolation check)
+    // Toggle sub-views
+    const toggleSubview = (id, show) => {
+      const el = document.getElementById(id);
+      if (el) el.hidden = !show;
+    };
+    toggleSubview('tmSubviewCpu', activeHealthDevice === 'cpu');
+    toggleSubview('tmSubviewGpu', activeHealthDevice === 'gpu');
+    toggleSubview('tmSubviewMem', activeHealthDevice === 'memory');
+    toggleSubview('tmSubviewDisk', activeHealthDevice === 'disk');
+
+    const titleEl = document.getElementById('tmDeviceTitle');
+    const modelEl = document.getElementById('tmDeviceModel');
+    const primEl = document.getElementById('tmDevicePrimary');
+    const secEl = document.getElementById('tmDeviceSecondary');
+    const chartHost = document.getElementById('tmDeviceChartHost');
+    const statsGrid = document.getElementById('tmDeviceStats');
+
+    if (activeHealthDevice === 'cpu') {
+      if (titleEl) titleEl.textContent = 'CPU';
+      if (modelEl) modelEl.textContent = ctx.cpuShort;
+      if (primEl) primEl.textContent = `${cpuLoad}%`;
+      if (secEl) secEl.textContent = `${cpuClock} MHz`;
+      patchInteractiveChart(chartHost, 'cpu', healthHistory.cpu, {
+        maxVal: 100,
+        primaryLabel: 'CPU',
+        formatValue: (v) => `${Math.round(v)}%`,
+        formatAxis: (v) => `${Math.round(v)}%`,
+        ariaLabel: `CPU utilization ${cpuLoad} percent`,
+        footerLeft: (stats) => stats ? `Min ${Math.round(stats.minV)}% \u00b7 Avg ${Math.round(stats.avgV)}% \u00b7 Peak ${Math.round(stats.maxV)}%` : 'Sampling...',
+        footerRight: '60 seconds'
+      });
+      renderPerCoreMatrix(h.cpu?.perCorePct);
+      patchMetaGrid(statsGrid, [
+        ['Utilization', `${cpuLoad}%`],
+        ['Speed', `${cpuClock} / ${cpuMaxClock} MHz`],
+        ['Processes', `${h.cpu?.processCount || sys.processCount || '--'}`],
+        ['Uptime', formatUptime(h.cpu?.uptimeMinutes)],
+        ['Cores', `${cpuCores}`],
+        ['Logical processors', `${cpuThreads}`],
+        ['Power plan', h.os?.powerPlan || sys.powerPlan || 'Balanced'],
+        ['Base / boost', cpuMaxClock !== '--' ? `${cpuMaxClock} MHz` : '--']
+      ]);
+    } else if (activeHealthDevice === 'memory') {
+      if (titleEl) titleEl.textContent = 'Memory';
+      if (modelEl) modelEl.textContent = ctx.ramLabel;
+      if (primEl) primEl.textContent = `${memUsedPct}%`;
+      if (secEl) secEl.textContent = `${(memUsed / 1024).toFixed(1)} / ${(memTotal / 1024).toFixed(1)} GB`;
+      patchInteractiveChart(chartHost, 'ram', healthHistory.ram, {
+        maxVal: 100,
+        primaryLabel: 'Memory',
+        formatValue: (v) => `${Math.round(v)}%`,
+        formatAxis: (v) => `${Math.round(v)}%`,
+        ariaLabel: `Memory usage ${memUsedPct} percent`,
+        footerLeft: (stats) => stats ? `Min ${Math.round(stats.minV)}% \u00b7 Avg ${Math.round(stats.avgV)}% \u00b7 Peak ${Math.round(stats.maxV)}%` : 'Sampling...',
+        footerRight: '60 seconds'
+      });
+      renderMemSubView(mem, memUsedPct, memCachePct, h.topProcesses || sys.topRamProcs);
+      patchMetaGrid(statsGrid, [
+        ['In use', `${(memUsed / 1024).toFixed(1)} GB`],
+        ['Available', `${((Number(mem.availableMB) || 0) / 1024).toFixed(1)} GB`],
+        ['Committed', `${((Number(mem.committedMB) || 0) / 1024).toFixed(1)} / ${((Number(mem.commitLimitMB) || 0) / 1024).toFixed(1)} GB`],
+        ['Cached', `${(memCacheMB / 1024).toFixed(1)} GB`],
+        ['Non-paged pool', `${mem.nonPagedPoolMB ?? 0} MB`],
+        ['Speed', ctx.ramSpeed ? `${ctx.ramSpeed} MHz` : '--']
+      ]);
+    } else if (activeHealthDevice === 'disk') {
+      if (titleEl) titleEl.textContent = 'Disk (C:)';
+      if (modelEl) modelEl.textContent = ctx.diskShort;
+      if (primEl) primEl.textContent = `${st.activePct ?? 0}%`;
+      if (secEl) secEl.textContent = `${formatBytes(stFree)} free`;
+      patchInteractiveChart(chartHost, 'disk', healthHistory.diskRead, {
+        maxVal: diskMaxVal,
+        secondarySeries: healthHistory.diskWrite,
+        primaryLabel: 'Read',
+        secondaryLabel: 'Write',
+        formatValue: formatRateMBps,
+        formatSecondaryValue: formatRateMBps,
+        formatAxis: (v) => (v >= 10 || v === 0 ? `${Math.round(v)}` : v.toFixed(1)),
+        ariaLabel: 'Disk read and write throughput',
+        footerLeft: (stats) => stats ? `Read avg ${formatRateMBps(stats.avgV)} \u00b7 Peak ${formatRateMBps(stats.maxV)}` : 'Sampling...',
+        footerRight: 'Solid: Read \u00b7 Dashed: Write'
+      });
+      renderDrivesList(st.drives || hw.storage?.drives, st, sys);
+      patchMetaGrid(statsGrid, [
+        ['Active time', `${st.activePct ?? 0}%`],
+        ['Read speed', formatRateMBps(st.readMBps)],
+        ['Write speed', formatRateMBps(st.writeMBps)],
+        ['Health', stHealth],
+        ['Free space', formatBytes(stFree)],
+        ['Reclaimable', formatBytes(stJunk)],
+        ['Bus', hw.storage?.osBusType || hw.storage?.osMediaType || '--'],
+        ['Used', `${st.usedPct ?? 0}%`]
+      ]);
+    } else if (activeHealthDevice === 'network') {
+      if (titleEl) titleEl.textContent = 'Network';
+      if (modelEl) modelEl.textContent = shortNicName(ctx.netAdapter);
+      if (primEl) primEl.textContent = `\u2193 ${formatRateKBps(rxKBps)}`;
+      if (secEl) secEl.textContent = `\u2191 ${formatRateKBps(txKBps)}`;
+      patchInteractiveChart(chartHost, 'net', healthHistory.netRx, {
+        maxVal: netMaxVal,
+        secondarySeries: healthHistory.netTx,
+        primaryLabel: 'Receive',
+        secondaryLabel: 'Send',
+        formatValue: formatRateKBps,
+        formatSecondaryValue: formatRateKBps,
+        formatAxis: (v) => (v <= 0 ? '0' : (v >= 1024 ? `${(v / 1024).toFixed(1)}M` : `${Math.round(v)}K`)),
+        ariaLabel: 'Network receive and send throughput',
+        footerLeft: (stats) => stats ? `Avg \u2193 ${formatRateKBps(stats.avgV)} \u00b7 Peak ${formatRateKBps(stats.maxV)}` : 'Sampling...',
+        footerRight: 'Solid: Receive \u00b7 Dashed: Send'
+      });
+      patchMetaGrid(statsGrid, [
+        ['Receive', formatRateKBps(rxKBps)],
+        ['Send', formatRateKBps(txKBps)],
+        ['Connection', netConnType],
+        ['Link speed', netLinkSpeed]
+      ]);
+    } else if (activeHealthDevice === 'gpu') {
+      if (titleEl) titleEl.textContent = 'GPU';
+      if (modelEl) modelEl.textContent = ctx.gpuShort;
+      if (primEl) {
+        primEl.textContent = gpuMetrics.tempC !== null
+          ? `${gpuMetrics.tempC.toFixed(0)}\u00b0C`
+          : (gpuMetrics.loadPct !== null ? `${Math.round(gpuMetrics.loadPct)}%` : 'Active');
+      }
+      if (secEl) {
+        secEl.textContent = gpuMetrics.tempC !== null && gpuMetrics.loadPct !== null
+          ? `${Math.round(gpuMetrics.loadPct)}% load`
+          : (gpuMetrics.isPdh ? 'Windows PDH' : 'WDDM');
+      }
+      patchInteractiveChart(chartHost, 'gpu', useTempPrimary ? healthHistory.gpuTemp : healthHistory.gpuLoad, {
+        maxVal: 100,
+        secondarySeries: useTempPrimary && healthHistory.gpuLoad.length ? healthHistory.gpuLoad : null,
+        primaryLabel: useTempPrimary ? 'Temp' : 'Load',
+        secondaryLabel: useTempPrimary ? 'Load' : '',
+        formatValue: (v) => (useTempPrimary ? `${v.toFixed(1)}\u00b0C` : `${Math.round(v)}%`),
+        formatSecondaryValue: (v) => `${Math.round(v)}%`,
+        formatAxis: (v) => `${Math.round(v)}${useTempPrimary ? '\u00b0' : '%'}`,
+        ariaLabel: 'GPU temperature and utilization history',
+        emptyText: 'WDDM active — live GPU utilization sensors unavailable',
+        footerLeft: (stats) => stats
+          ? (useTempPrimary ? `Min ${Math.round(stats.minV)}\u00b0C \u00b7 Avg ${Math.round(stats.avgV)}\u00b0C \u00b7 Peak ${Math.round(stats.maxV)}\u00b0C` : `Avg ${Math.round(stats.avgV)}% \u00b7 Peak ${Math.round(stats.maxV)}%`)
+          : 'No sensor history',
+        footerRight: useTempPrimary ? 'Solid: Temp \u00b7 Dashed: Load' : '60 seconds'
+      });
+      renderGpuVramBar(gpuMetrics, hw.gpu);
+      patchMetaGrid(statsGrid, [
+        ['Temperature', gpuMetrics.tempC !== null ? `${gpuMetrics.tempC.toFixed(1)}\u00b0C` : '--'],
+        ['Utilization', gpuMetrics.loadPct !== null ? `${Math.round(gpuMetrics.loadPct)}%` : '--'],
+        ['Power', gpu.powerDrawW !== undefined && gpu.powerDrawW !== null ? `${gpu.powerDrawW}W` : (hw.gpu?.supportsHags ? 'HAGS ready' : '--')],
+        ['Driver', gpu.driverVersion || hw.gpu?.driverVersion || '--']
+      ]);
+    } else if (activeHealthDevice === 'battery' && bat) {
+      const pct = Math.round(Number(bat.pct ?? bat.chargePct) || 0);
+      const estMins = bat.estimatedMins ?? bat.estimatedMinutes;
+      if (titleEl) titleEl.textContent = 'Battery';
+      if (modelEl) modelEl.textContent = bat.status || 'Battery';
+      if (primEl) primEl.textContent = `${pct}%`;
+      if (secEl) secEl.textContent = estMins ? `${formatUptime(estMins)} left` : '';
+      patchInteractiveChart(chartHost, 'battery', healthHistory.bat, {
+        maxVal: 100,
+        primaryLabel: 'Charge',
+        formatValue: (v) => `${Math.round(v)}%`,
+        formatAxis: (v) => `${Math.round(v)}%`,
+        ariaLabel: 'Battery level history',
+        footerLeft: `Current ${pct}%`,
+        footerRight: '60 seconds'
+      });
+      patchMetaGrid(statsGrid, [
+        ['Charge', `${pct}%`],
+        ['Status', bat.status || '--'],
+        ['Health', typeof bat.healthPct === 'number' ? `${Math.round(bat.healthPct)}%` : '--'],
+        ['Time left', estMins ? formatUptime(estMins) : '--']
+      ]);
+    }
+
+    // Diagnostics list
     const unappliedPerf = (scanData.performance || []).filter((p) => p.recommended && !p.applied).length;
-    const unappliedTweaks = (scanData.tweaks || []).filter((t) => t.recommended && !t.applied).length;
+    const unappliedTweaks = (scanData.tweaks || []).filter((t) => t.recommended !== false && !t.applied).length;
     const recEdgeCount = (scanData.edge?.components || []).filter((c) => c.recommended && c.installed).length;
     const recBloatCount = (scanData.bloat || []).filter((b) => b.recommended && b.installed).length;
 
     const vbsStatus = h.os?.vbsStatus ?? hw.os?.vbsStatus;
     const vbsLabel = h.os?.vbsLabel || hw.os?.vbsLabel || '';
-    let vbsTone = 'ok';
-    let vbsDetail = 'Virtualization-Based Security status unavailable.';
-    let vbsBadge = '--';
-    if (vbsStatus !== undefined && vbsStatus !== null || vbsLabel) {
-      const vbsActive = typeof vbsStatus === 'boolean'
-        ? vbsStatus
-        : (typeof vbsStatus === 'number'
-          ? vbsStatus > 0
-          : !/off|disabled|not\s+enabled|none|^0$/i.test(String(vbsLabel || vbsStatus)));
-      if (vbsActive) {
-        vbsTone = 'warn';
-        vbsDetail = `${vbsLabel || 'VBS / Memory Integrity enabled'} — hypervisor isolation adds ~5% latency overhead in games.`;
-        vbsBadge = vbsLabel || 'Enabled';
-      } else {
-        vbsTone = 'ok';
-        vbsDetail = `${vbsLabel || 'Disabled'} — zero hypervisor scheduling overhead for lower latency.`;
-        vbsBadge = vbsLabel || 'Off';
-      }
-    }
+    const vbsActive = (vbsStatus !== undefined && vbsStatus !== null || vbsLabel)
+      ? (typeof vbsStatus === 'boolean' ? vbsStatus : (typeof vbsStatus === 'number' ? vbsStatus > 0 : !/off|disabled|not\s+enabled|none|^0$/i.test(String(vbsLabel || vbsStatus))))
+      : false;
 
     const diagItems = [
       {
         tone: h.os?.defenderRunning ? 'ok' : 'danger',
-        title: 'Windows Security (Defender)',
-        detail: h.os?.defenderRunning ? 'Real-time protection service is running.' : 'WinDefend service is not running.',
+        title: 'Windows Security',
+        detail: h.os?.defenderRunning ? 'Real-time protection is active.' : 'Defender service is not running.',
         jumpTab: null,
-        jumpLabel: h.os?.defenderRunning ? 'Active' : 'Check OS'
+        jumpLabel: h.os?.defenderRunning ? 'Active' : 'Check Windows'
       },
       {
-        tone: vbsTone,
-        title: 'VBS / Core Isolation (Memory Integrity)',
-        detail: vbsDetail,
+        tone: vbsActive ? 'warn' : 'ok',
+        title: 'Memory integrity (VBS)',
+        detail: vbsActive ? `${vbsLabel || 'Enabled'} \u2014 adds slight latency overhead in games.` : 'Disabled for lower scheduling latency.',
         jumpTab: null,
-        jumpLabel: vbsBadge
+        jumpLabel: vbsActive ? 'Enabled' : 'Off'
       },
       {
         tone: stHealthy && (st.usedPct || 0) < 88 ? 'ok' : ((st.usedPct || 0) >= 92 || !stHealthy ? 'danger' : 'warn'),
-        title: 'Drive Health & Free Headroom',
-        detail: `${ctx.diskShort} reports ${stHealth} (${st.usedPct ?? 0}% full, ${formatBytes(stJunk)} cleanable).`,
+        title: 'System drive',
+        detail: `${ctx.diskShort} is ${stHealth.toLowerCase()} (${st.usedPct ?? 0}% used, ${formatBytes(stJunk)} cleanable).`,
         jumpTab: stJunk > 25 * 1024 * 1024 ? 'tab-space' : null,
-        jumpLabel: stJunk > 25 * 1024 * 1024 ? 'Clean Junk' : 'Healthy'
-      },
-      {
-        tone: gpuTone,
-        title: 'GPU Thermal & Driver Headroom',
-        detail: gpuMetrics.tempC !== null
-          ? `${ctx.gpuShort} running at ${gpuMetrics.tempC.toFixed(1)}°C${gpu.fanPct !== null && gpu.fanPct !== undefined ? ` (fan ${gpu.fanPct}%)` : ''}.`
-          : (gpuMetrics.loadPct !== null
-            ? `${ctx.gpuShort} at ${Math.round(gpuMetrics.loadPct)}% PDH utilization.`
-            : `${ctx.gpuShort} active (WDDM telemetry).`),
-        jumpTab: null,
-        jumpLabel: gpuMetrics.tempC === null ? (gpuMetrics.isPdh ? 'PDH Live' : 'WDDM') : (gpuMetrics.tempC >= 85 ? 'Hot' : (gpuMetrics.tempC >= 76 ? 'Warm' : 'Normal'))
+        jumpLabel: stJunk > 25 * 1024 * 1024 ? 'Open Storage' : 'Healthy'
       },
       {
         tone: h.os?.rebootPending ? 'warn' : 'ok',
-        title: 'Windows Kernel & Update State',
-        detail: h.os?.rebootPending
-          ? 'A Windows restart is pending to finalize kernel/update changes.'
-          : 'No pending system restart required.',
+        title: 'Windows restart',
+        detail: h.os?.rebootPending ? 'A restart is pending to finish recent updates.' : 'No restart required.',
         jumpTab: null,
-        jumpLabel: h.os?.rebootPending ? 'Reboot Pending' : 'Clean'
+        jumpLabel: h.os?.rebootPending ? 'Restart pending' : 'Up to date'
       },
       {
-        tone: (h.os?.startupCount || 0) > 10 ? 'warn' : 'ok',
-        title: 'Startup & Background Bloat',
-        detail: `${h.os?.startupCount ?? 0} Run entries • ${recEdgeCount} Edge modules • ${recBloatCount} slop apps remaining.`,
+        tone: recEdgeCount > 0 || recBloatCount > 0 ? 'warn' : 'ok',
+        title: 'Unwanted software',
+        detail: `${recEdgeCount} Edge component${recEdgeCount === 1 ? '' : 's'} \u00b7 ${recBloatCount} preinstalled app${recBloatCount === 1 ? '' : 's'}.`,
         jumpTab: recEdgeCount > 0 ? 'tab-edge' : (recBloatCount > 0 ? 'tab-bloat' : null),
         jumpLabel: recEdgeCount > 0 ? 'Open Edge' : (recBloatCount > 0 ? 'Open Apps' : 'Clean')
       },
       {
         tone: unappliedPerf === 0 && unappliedTweaks === 0 ? 'ok' : 'warn',
-        title: 'Adaptive Profile Optimization',
-        detail: `${unappliedPerf} performance boosts & ${unappliedTweaks} privacy tweaks available.`,
+        title: 'Tuning & privacy',
+        detail: `${unappliedPerf} performance \u00b7 ${unappliedTweaks} privacy recommendations remaining.`,
         jumpTab: unappliedPerf > 0 ? 'tab-perf' : (unappliedTweaks > 0 ? 'tab-tweaks' : null),
-        jumpLabel: unappliedPerf > 0 ? 'Optimize' : (unappliedTweaks > 0 ? 'Review Tweaks' : `${optScore}% Optimized`)
+        jumpLabel: unappliedPerf > 0 ? 'Open Performance' : (unappliedTweaks > 0 ? 'Open Privacy' : 'Applied')
       }
     ];
 
     patchDiagList(document.getElementById('healthDiagList'), diagItems);
-    applyStaggerIndices(document.querySelector('.health-charts-grid'));
-
-    // Preserve active hover crosshair & tooltip seamlessly across 1Hz re-renders
-    if (hoveredChart) {
-      updateChartHoverOverlay(hoveredChart.chartId, hoveredChart.clientX);
-    }
+    if (hoveredChart) updateChartHoverOverlay(hoveredChart.clientX);
   }
 
-  /* SSE 1Hz Stream Controller */
-  function setStreamPill(mode) {
-    const pill = document.getElementById('healthStreamPill');
-    if (!pill) return;
-    if (mode === 'live') {
-      pill.className = 'stream-pill is-live';
-      pill.textContent = 'LIVE 1Hz';
-    } else if (mode === 'connecting') {
-      pill.className = 'stream-pill is-connecting';
-      pill.textContent = 'CONNECTING';
-    } else if (mode === 'paused') {
-      pill.className = 'stream-pill is-paused';
-      pill.textContent = 'PAUSED';
-    } else {
-      pill.className = 'stream-pill is-snapshot';
-      pill.textContent = 'SNAPSHOT';
-    }
+  /* ==========================================================================
+     SSE 1 Hz Stream Controller
+     ========================================================================== */
+  function setStreamStatus(mode) {
+    const el = document.getElementById('healthStreamPill');
+    if (!el) return;
+    el.className = `stream-caption${mode === 'live' ? ' is-live' : ''}`;
+    el.textContent = mode === 'live' ? 'Live 1 Hz' : (mode === 'connecting' ? 'Connecting' : (mode === 'paused' ? 'Paused' : 'Snapshot'));
   }
 
   function closeTelemetryStream() {
@@ -3021,7 +2559,7 @@
 
   function handleTelemetryFrame(frame) {
     if (!frame || typeof frame !== 'object') return;
-    setStreamPill('live');
+    setStreamStatus('live');
 
     if (!scanData) {
       const tsMs = frame.timestamp ? Date.parse(frame.timestamp) : Date.now();
@@ -3032,7 +2570,6 @@
       pushHistory(healthHistory.diskWrite, frame.storage?.writeMBps, safeTs);
       pushHistory(healthHistory.netRx, frame.network?.rxKBps, safeTs);
       pushHistory(healthHistory.netTx, frame.network?.txKBps, safeTs);
-      updateLiveStripOnly(frame);
       return;
     }
 
@@ -3072,16 +2609,11 @@
 
     const lbl = document.getElementById('healthLastUpdated');
     if (lbl) {
-      const sampleMsText = typeof frame.sampleMs === 'number' ? ` (${Math.round(frame.sampleMs)}ms)` : '';
-      lbl.textContent = `Live • ${new Date().toTimeString().slice(0, 8)}${sampleMsText}`;
+      lbl.textContent = `Updated ${new Date().toTimeString().slice(0, 8)}`;
     }
 
-    updateTelemetryCounters();
-    if (document.getElementById('tab-health')?.classList.contains('active')) {
-      renderHealthTab();
-    } else if (document.getElementById('tab-perf')?.classList.contains('active')) {
-      renderTopRamPills();
-    }
+    updateSummaryUI();
+    if (activeTabId === 'tab-health') renderHealthTab();
   }
 
   function syncHealthStream() {
@@ -3090,20 +2622,17 @@
 
     if (!supportsLiveStream) {
       closeTelemetryStream();
-      setStreamPill('snapshot');
+      setStreamStatus('snapshot');
       return;
     }
 
     if (liveChecked && isVisible) {
-      if (telemetryEventSource && telemetryEventSource.readyState !== EventSource.CLOSED) {
-        return;
-      }
-
-      setStreamPill('connecting');
+      if (telemetryEventSource && telemetryEventSource.readyState !== EventSource.CLOSED) return;
+      setStreamStatus('connecting');
       const es = new EventSource('/api/telemetry/stream');
       telemetryEventSource = es;
 
-      const onFrameEvent = (e) => {
+      const onFrame = (e) => {
         if (!e?.data || e.data[0] !== '{') return;
         try {
           const parsed = JSON.parse(e.data);
@@ -3114,11 +2643,10 @@
 
       es.onopen = () => {
         sseHasConnected = true;
-        setStreamPill('live');
+        setStreamStatus('live');
       };
-      es.onmessage = onFrameEvent;
-      es.addEventListener('telemetry', onFrameEvent);
-
+      es.onmessage = onFrame;
+      es.addEventListener('telemetry', onFrame);
       es.onerror = () => {
         if (telemetryEventSource !== es) return;
         if (es.readyState === EventSource.CLOSED) {
@@ -3127,33 +2655,29 @@
             supportsLiveStream = false;
             const banner = document.getElementById('serverUpgradeBanner');
             if (banner) banner.hidden = false;
-            setStreamPill('snapshot');
-            const lbl = document.getElementById('healthLastUpdated');
-            if (lbl) lbl.textContent = 'Snapshot mode';
+            setStreamStatus('snapshot');
           } else {
-            setStreamPill('paused');
+            setStreamStatus('paused');
           }
         } else if (es.readyState === EventSource.CONNECTING) {
-          setStreamPill('connecting');
+          setStreamStatus('connecting');
         }
       };
     } else {
       closeTelemetryStream();
-      setStreamPill('paused');
+      setStreamStatus('paused');
     }
   }
 
   async function checkServerCapabilities() {
-    let info = null;
     try {
       const res = await fetch('/api/health', { cache: 'no-store' });
       if (!res.ok) throw new Error(`HTTP ${res.status}`);
-      info = await res.json();
-      const serverVersion = Number(info?.serverVersion) || 0;
-      supportsLiveStream = Boolean(info?.ok && serverVersion >= 2);
+      const info = await res.json();
+      supportsLiveStream = Boolean(info?.ok && Number(info?.serverVersion) >= 2);
       if (typeof info?.isAdmin === 'boolean') {
         serverIsAdmin = info.isAdmin;
-        if (!scanData) updateAdminBanner(info.isAdmin);
+        if (!scanData) syncAdminState(info.isAdmin);
       }
       const inlineToken = info?.sessionToken || info?.token || '';
       if (inlineToken) sessionToken = String(inlineToken);
@@ -3162,35 +2686,15 @@
     }
 
     await ensureSessionToken();
-
     const banner = document.getElementById('serverUpgradeBanner');
-    if (banner) {
-      banner.hidden = supportsLiveStream;
-    }
-
-    if (!supportsLiveStream) {
-      const lbl = document.getElementById('healthLastUpdated');
-      if (lbl && lbl.textContent === 'Snapshot loaded') {
-        lbl.textContent = 'Snapshot mode (upgrade server for 1Hz)';
-      }
-    }
-
+    if (banner) banner.hidden = supportsLiveStream;
     syncHealthStream();
   }
 
-  /**
-   * Relaunch the backend via POST /api/relaunch-admin and poll /api/health until ready.
-   */
-  async function relaunchAndPollHealth({
-    btn,
-    setLabel,
-    idleText,
-    busyText,
-    timerKey,
-    maxAttempts = 10,
-    isReady,
-    onReady
-  }) {
+  /* ==========================================================================
+     Admin Elevation & Server Upgrade
+     ========================================================================== */
+  async function relaunchAndPollHealth({ btn, setLabel, idleText, busyText, timerKey, maxAttempts = 10, isReady, onReady }) {
     if (!btn || btn.disabled) return;
     btn.disabled = true;
     setLabel(busyText);
@@ -3219,7 +2723,7 @@
             await ensureSessionToken();
             if (typeof info?.isAdmin === 'boolean') {
               serverIsAdmin = info.isAdmin;
-              updateAdminBanner(info.isAdmin);
+              syncAdminState(info.isAdmin);
             }
             btn.disabled = false;
             setLabel(idleText);
@@ -3249,7 +2753,7 @@
     return relaunchAndPollHealth({
       btn,
       setLabel: (txt) => { if (btn) btn.textContent = txt; },
-      idleText: 'Enable 1Hz Live Stream',
+      idleText: 'Enable live stream',
       busyText: 'Relaunching...',
       timerKey: 'upgrade',
       maxAttempts: 10,
@@ -3267,11 +2771,11 @@
 
   function elevateAdminNow() {
     const btn = document.getElementById('btnElevateAdmin');
-    const labelEl = document.getElementById('btnElevateAdminText');
+    const lbl = document.getElementById('btnElevateAdminText');
     return relaunchAndPollHealth({
       btn,
-      setLabel: (txt) => { if (labelEl) labelEl.textContent = txt; },
-      idleText: 'Elevate WinPurge',
+      setLabel: (txt) => { if (lbl) lbl.textContent = txt; },
+      idleText: 'Run as administrator',
       busyText: 'Elevating...',
       timerKey: 'elevate',
       maxAttempts: 12,
@@ -3285,6 +2789,55 @@
     });
   }
 
+  /* ==========================================================================
+     Memory Flush & System Scan
+     ========================================================================== */
+  async function flushRamNow() {
+    const btns = [
+      [document.getElementById('btnFlushRamTop'), document.getElementById('btnFlushRamTopText')],
+      [document.getElementById('btnFlushRamHealth'), document.getElementById('btnFlushRamHealthText')]
+    ];
+    if (flushResetTimer) {
+      clearTimeout(flushResetTimer);
+      flushResetTimer = null;
+    }
+    btns.forEach(([b, t]) => {
+      if (b) b.disabled = true;
+      if (t) t.textContent = 'Freeing...';
+    });
+
+    try {
+      const res = await apiPost('/api/flush-ram', {});
+      const data = await res.json();
+      if (!res.ok || data.error) throw new Error(data.error || `HTTP ${res.status}`);
+
+      if (scanData?.system) {
+        if (data.usedAfterMB !== undefined) scanData.system.ramUsedMB = data.usedAfterMB;
+        if (data.freeAfterMB !== undefined) scanData.system.ramFreeMB = data.freeAfterMB;
+        if (data.procsAfter !== undefined) scanData.system.processCount = data.procsAfter;
+        if (scanData.health?.memory) {
+          if (data.usedAfterMB !== undefined) scanData.health.memory.usedMB = data.usedAfterMB;
+          if (data.freeAfterMB !== undefined) scanData.health.memory.freeMB = data.freeAfterMB;
+          const total = Math.max(1, Number(scanData.health.memory.totalMB) || 1);
+          scanData.health.memory.usedPct = Math.min(100, Math.max(0, Math.round((scanData.health.memory.usedMB / total) * 100)));
+          recomputeLiveSubsystems();
+          recordHealthSnapshot(scanData.health, new Date().toISOString());
+        }
+        renderHealthTab();
+        updateSummaryUI();
+      }
+      const label = data.freedMB > 0 ? `Freed ${data.freedMB} MB` : `Trimmed ${data.trimmedProcs}`;
+      btns.forEach(([, t]) => { if (t) t.textContent = label; });
+    } catch (_) {
+      btns.forEach(([, t]) => { if (t) t.textContent = 'Failed'; });
+    } finally {
+      btns.forEach(([b]) => { if (b) b.disabled = false; });
+      flushResetTimer = setTimeout(() => {
+        btns.forEach(([, t]) => { if (t) t.textContent = 'Free up memory'; });
+      }, 3200);
+    }
+  }
+
   function renderAll() {
     renderProfileSection();
     renderPerfTab();
@@ -3293,83 +2846,19 @@
     renderBloatTab();
     renderTweaksTab();
     renderHealthTab();
-    updateTelemetryCounters();
+    updateSummaryUI();
   }
 
-  /* RAM Flush */
-  async function flushRamNow() {
-    const btnTop = document.getElementById('btnFlushRamTop');
-    const btnTopText = document.getElementById('btnFlushRamTopText');
-    const btnPanel = document.getElementById('btnFlushRamPanel');
-    const btnPanelText = document.getElementById('btnFlushRamPanelText');
-    const btnHealth = document.getElementById('btnFlushRamHealth');
-    const btnHealthText = document.getElementById('btnFlushRamHealthText');
-
-    if (flushResetTimer) {
-      clearTimeout(flushResetTimer);
-      flushResetTimer = null;
-    }
-
-    btnTop.disabled = true;
-    btnPanel.disabled = true;
-    if (btnHealth) btnHealth.disabled = true;
-    btnTopText.textContent = 'Freeing...';
-    btnPanelText.textContent = 'Freeing...';
-    if (btnHealthText) btnHealthText.textContent = 'Freeing...';
-
-    try {
-      const res = await apiPost('/api/flush-ram', {});
-      const data = await res.json();
-      if (!res.ok || data.error) throw new Error(data.error || `HTTP ${res.status}`);
-
-      if (scanData && scanData.system) {
-        if (data.usedAfterMB !== undefined) scanData.system.ramUsedMB = data.usedAfterMB;
-        if (data.freeAfterMB !== undefined) scanData.system.ramFreeMB = data.freeAfterMB;
-        if (data.procsAfter !== undefined) scanData.system.processCount = data.procsAfter;
-        if (scanData.health && scanData.health.memory) {
-          if (data.usedAfterMB !== undefined) scanData.health.memory.usedMB = data.usedAfterMB;
-          if (data.freeAfterMB !== undefined) scanData.health.memory.freeMB = data.freeAfterMB;
-          const total = Math.max(1, Number(scanData.health.memory.totalMB) || 1);
-          scanData.health.memory.usedPct = Math.min(100, Math.max(0, Math.round((scanData.health.memory.usedMB / total) * 100)));
-          recomputeLiveSubsystems();
-          recordHealthSnapshot(scanData.health, new Date().toISOString());
-        }
-        renderPerfTab();
-        renderHealthTab();
-        updateTelemetryCounters();
-      }
-
-      const label = data.freedMB > 0 ? `+${data.freedMB} MB freed` : `Trimmed ${data.trimmedProcs}`;
-      btnTopText.textContent = label;
-      btnPanelText.textContent = label;
-      if (btnHealthText) btnHealthText.textContent = label;
-      triggerFlushPulse();
-    } catch (_) {
-      btnTopText.textContent = 'Failed';
-      btnPanelText.textContent = 'Failed';
-      if (btnHealthText) btnHealthText.textContent = 'Failed';
-    } finally {
-      btnTop.disabled = false;
-      btnPanel.disabled = false;
-      if (btnHealth) btnHealth.disabled = false;
-      flushResetTimer = setTimeout(() => {
-        btnTopText.textContent = 'Free RAM';
-        btnPanelText.textContent = 'Free RAM';
-        if (btnHealthText) btnHealthText.textContent = 'Free RAM';
-      }, 3500);
-    }
-  }
-
-  /* System Scan */
   async function loadSystemScan(force = false) {
     const btnRescan = document.getElementById('btnRescan');
     const btnRescanText = document.getElementById('btnRescanText');
-    const btnHealthRefresh = document.getElementById('btnRefreshHealth');
-    const btnHealthRefreshText = document.getElementById('btnRefreshHealthText');
-    btnRescan.disabled = true;
-    btnRescanText.textContent = 'Scanning';
-    if (btnHealthRefresh) btnHealthRefresh.disabled = true;
-    if (btnHealthRefreshText) btnHealthRefreshText.textContent = 'Scanning...';
+    const btnRefresh = document.getElementById('btnRefreshHealth');
+    const btnRefreshText = document.getElementById('btnRefreshHealthText');
+
+    if (btnRescan) btnRescan.disabled = true;
+    if (btnRescanText) btnRescanText.textContent = 'Scanning...';
+    if (btnRefresh) btnRefresh.disabled = true;
+    if (btnRefreshText) btnRefreshText.textContent = 'Refreshing...';
 
     try {
       const res = await fetch(`/api/scan${force ? '?refresh=1' : ''}`);
@@ -3379,71 +2868,58 @@
       if (scanData.health) {
         recordHealthSnapshot(scanData.health, scanData.timestamp);
         const lbl = document.getElementById('healthLastUpdated');
-        if (lbl && !telemetryEventSource) {
-          lbl.textContent = `Updated • ${new Date().toTimeString().slice(0, 8)}`;
-        }
+        if (lbl && !telemetryEventSource) lbl.textContent = `Updated ${new Date().toTimeString().slice(0, 8)}`;
       }
       if (!initialDefaultsApplied) {
         initialDefaultsApplied = true;
-        applyRecommendedDefaults();
+        pruneCompletedSelections();
+        renderAll();
       } else {
         pruneCompletedSelections();
         renderAll();
       }
-      triggerScanPulse();
     } catch (err) {
-      document.getElementById('sysOsLabel').textContent = `Scan error: ${err.message}`;
+      const osLbl = document.getElementById('sysOsLabel');
+      if (osLbl) osLbl.textContent = `Scan error: ${err.message}`;
     } finally {
-      btnRescan.disabled = false;
-      btnRescanText.textContent = 'Rescan';
-      if (btnHealthRefresh) btnHealthRefresh.disabled = false;
-      if (btnHealthRefreshText) btnHealthRefreshText.textContent = 'Refresh';
+      if (btnRescan) btnRescan.disabled = false;
+      if (btnRescanText) btnRescanText.textContent = 'Rescan';
+      if (btnRefresh) btnRefresh.disabled = false;
+      if (btnRefreshText) btnRefreshText.textContent = 'Refresh';
     }
   }
 
-  /* Execution Log Dialog */
+  /* ==========================================================================
+     Activity Log ContentDialog & Execution
+     ========================================================================== */
   function openConsole() {
     const dlg = document.getElementById('consoleModal');
-    if (!dlg.open) dlg.showModal();
+    if (dlg && !dlg.open) dlg.showModal();
   }
 
   function appendConsoleLog(evt) {
     const list = document.getElementById('consoleLogList');
+    if (!list) return;
+    const type = String(evt.type || 'info').toLowerCase();
     const row = document.createElement('div');
-    const type = evt.type || 'info';
     row.className = `log-line log-${type}`;
     row.innerHTML = `
       <span class="log-ts">${escapeHtml(evt.ts || '--:--:--')}</span>
-      <span class="log-badge">${escapeHtml(type.toUpperCase())}</span>
+      <span class="log-level">${escapeHtml(type)}</span>
       <span class="log-msg">${escapeHtml(evt.msg || '')}</span>
     `;
     list.appendChild(row);
     list.scrollTop = list.scrollHeight;
 
     if (typeof evt.progress === 'number') {
-      document.getElementById('consoleProgressBar').value = Math.min(100, Math.max(0, evt.progress));
+      const pb = document.getElementById('consoleProgressBar');
+      if (pb) pb.value = Math.min(100, Math.max(0, evt.progress));
     }
     if (typeof evt.freedBytes === 'number') {
-      document.getElementById('consoleFreedVal').textContent = formatBytes(evt.freedBytes);
+      const fv = document.getElementById('consoleFreedVal');
+      if (fv) fv.textContent = formatBytes(evt.freedBytes);
+      if (lastRunContext) lastRunContext.freedBytes = evt.freedBytes;
     }
-  }
-
-  function showConsoleNotice(title, msg) {
-    openConsole();
-    setConsoleNavActive(false);
-    document.getElementById('consoleTitle').textContent = title;
-    document.getElementById('consolePulse').classList.remove('running');
-    const modeTag = document.getElementById('consoleModeTag');
-    modeTag.className = 'status-badge status-ok';
-    modeTag.textContent = 'UP TO DATE';
-    document.getElementById('consoleProgressBar').value = 100;
-    document.getElementById('consoleFreedVal').textContent = '0 MB';
-    document.getElementById('consoleLogList').innerHTML = '';
-    appendConsoleLog({
-      ts: new Date().toTimeString().slice(0, 8),
-      type: 'done',
-      msg
-    });
   }
 
   async function runJobInConsole(title, dryRun, requestFn) {
@@ -3454,14 +2930,21 @@
 
     openConsole();
     const modeTag = document.getElementById('consoleModeTag');
-    document.getElementById('consoleTitle').textContent = title;
-    document.getElementById('consoleLogList').innerHTML = '';
-    document.getElementById('consoleProgressBar').value = 2;
-    document.getElementById('consoleFreedVal').textContent = '0 MB';
-    document.getElementById('consolePulse').classList.add('running');
-    setConsoleNavActive(true);
-    modeTag.className = 'status-badge';
-    modeTag.textContent = dryRun ? 'DRY-RUN' : 'RUNNING';
+    const titleEl = document.getElementById('consoleTitle');
+    const logList = document.getElementById('consoleLogList');
+    const pb = document.getElementById('consoleProgressBar');
+    const fv = document.getElementById('consoleFreedVal');
+    const dot = document.getElementById('consolePulse');
+
+    if (titleEl) titleEl.textContent = title;
+    if (logList) logList.innerHTML = '';
+    if (pb) pb.value = 2;
+    if (fv) fv.textContent = '0 MB';
+    if (dot) dot.classList.add('running');
+    if (modeTag) {
+      modeTag.className = 'console-mode';
+      modeTag.textContent = dryRun ? 'Dry run' : 'Running';
+    }
 
     try {
       const res = await requestFn();
@@ -3489,27 +2972,30 @@
           if (jData.finished || jData.done) {
             clearInterval(activeJobTimer);
             activeJobTimer = null;
-            document.getElementById('consolePulse').classList.remove('running');
-            setConsoleNavActive(false);
-            const isAdmin = Boolean(
-              jData.isAdmin ??
-              data?.isAdmin ??
-              scanData?.system?.isAdmin ??
-              serverIsAdmin
-            );
-            if (jData.error) {
-              modeTag.className = 'status-badge status-danger';
-              modeTag.textContent = 'FAILED';
-            } else if (hasErrors || hasWarnings) {
-              modeTag.className = 'status-badge status-warn';
-              modeTag.textContent = isAdmin
-                ? 'PARTIALLY COMPLETED (PENDING REBOOT)'
-                : 'NEEDS ADMIN / PARTIAL';
-            } else {
-              modeTag.className = 'status-badge status-ok';
-              modeTag.textContent = 'COMPLETED';
+            if (dot) dot.classList.remove('running');
+            if (pb) pb.value = 100;
+
+            const isAdmin = Boolean(jData.isAdmin ?? data?.isAdmin ?? scanData?.system?.isAdmin ?? serverIsAdmin);
+            if (modeTag) {
+              if (jData.error) {
+                modeTag.className = 'console-mode is-danger';
+                modeTag.textContent = 'Failed';
+              } else if (hasErrors || hasWarnings) {
+                modeTag.className = 'console-mode is-warn';
+                modeTag.textContent = isAdmin ? 'Completed with warnings' : 'Needs administrator';
+              } else {
+                modeTag.className = 'console-mode';
+                modeTag.textContent = 'Completed';
+              }
             }
-            document.getElementById('consoleProgressBar').value = 100;
+
+            if (lastRunContext && !jData.error) {
+              const verb = lastRunContext.dryRun ? 'simulated' : 'applied';
+              const freed = lastRunContext.freedBytes > 0 ? `, ${formatBytes(lastRunContext.freedBytes)} freed` : '';
+              const reboot = hasWarnings && isAdmin ? ' Restart recommended.' : '';
+              showHomeResultBanner(`Done \u2014 ${lastRunContext.count} change${lastRunContext.count === 1 ? '' : 's'} ${verb}${freed}.${reboot}`);
+              lastRunContext = null;
+            }
             await loadSystemScan(true);
           }
         } catch (pollErr) {
@@ -3517,10 +3003,11 @@
         }
       }, 250);
     } catch (err) {
-      document.getElementById('consolePulse').classList.remove('running');
-      setConsoleNavActive(false);
-      modeTag.className = 'status-badge status-danger';
-      modeTag.textContent = 'FAILED';
+      if (dot) dot.classList.remove('running');
+      if (modeTag) {
+        modeTag.className = 'console-mode is-danger';
+        modeTag.textContent = 'Failed';
+      }
       appendConsoleLog({
         ts: new Date().toTimeString().slice(0, 8),
         type: 'error',
@@ -3530,7 +3017,7 @@
     }
   }
 
-  async function executePayload(customSets = null, consoleTitle = 'Execution Log') {
+  async function executeSelected() {
     const dryRun = Boolean(document.getElementById('chkDryRun')?.checked);
     const createRestorePoint = Boolean(document.getElementById('chkRestorePoint')?.checked);
     const showTerminal = Boolean(document.getElementById('chkShowTerminal')?.checked);
@@ -3540,381 +3027,218 @@
       createRestorePoint,
       showTerminal,
       params: (scanData?.profile?.params && typeof scanData.profile.params === 'object') ? scanData.profile.params : {},
-      edge: customSets?.edge ? Array.from(customSets.edge) : Array.from(selected.edge),
-      space: customSets?.space ? Array.from(customSets.space) : Array.from(selected.space),
-      bloat: customSets?.bloat ? Array.from(customSets.bloat) : Array.from(selected.bloat),
-      performance: customSets?.performance ? Array.from(customSets.performance) : Array.from(selected.performance),
-      tweaks: customSets?.tweaks ? Array.from(customSets.tweaks) : Array.from(selected.tweaks)
+      edge: Array.from(selected.edge),
+      space: Array.from(selected.space),
+      bloat: Array.from(selected.bloat),
+      performance: Array.from(selected.performance),
+      tweaks: Array.from(selected.tweaks)
     };
 
-    const totalCount =
+    const count =
       payload.edge.length +
       payload.space.length +
       payload.bloat.length +
       payload.performance.length +
       payload.tweaks.length;
-    if (totalCount === 0) return;
+    if (count === 0) return;
 
-    await runJobInConsole(consoleTitle, dryRun, () => apiPost('/api/execute', payload));
+    lastRunContext = { count, freedBytes: 0, dryRun };
+    await runJobInConsole(dryRun ? 'Dry run' : 'Applying changes', dryRun, () => apiPost('/api/execute', payload));
   }
 
-  async function runBestConfig(options = {}) {
-    const dryRun = Boolean(document.getElementById('chkDryRun')?.checked);
-    const createRestorePoint = Boolean(document.getElementById('chkRestorePoint')?.checked);
-    const showTerminal = Boolean(document.getElementById('chkShowTerminal')?.checked);
-    const profile = scanData?.profile;
-    const profileArgs = {};
-    if (Array.isArray(profile?.recommendedPerfIds) && profile.recommendedPerfIds.length > 0) {
-      profileArgs.performance = profile.recommendedPerfIds;
-    }
-    if (Array.isArray(profile?.recommendedTweakIds) && profile.recommendedTweakIds.length > 0) {
-      profileArgs.tweaks = profile.recommendedTweakIds;
-    }
-    const body = { dryRun, createRestorePoint, showTerminal, ...profileArgs, ...options };
-    const title = options.includeSpace || options.includeEdge || options.includeBloat
-      ? 'Full PC Optimization & Cleanup'
-      : (profile?.name ? `Apply Profile: ${profile.name}` : 'Best Hardware & Efficiency Config');
-
-    await runJobInConsole(title, dryRun, () => apiPost('/api/best-config', body));
-  }
-
-  function makeEmptySets(overrides) {
-    return {
-      edge: new Set(),
-      space: new Set(),
-      bloat: new Set(),
-      performance: new Set(),
-      tweaks: new Set(),
-      ...overrides
-    };
-  }
-
+  /* ==========================================================================
+     Boot
+     ========================================================================== */
   document.addEventListener('DOMContentLoaded', () => {
     initTheme();
     syncAllStaticSwitches();
     initDialogFallbacks();
-    initSafetyPopover();
-    updateSafetySummaryBadge();
-    applyStaggerIndices(document.querySelector('.domain-matrix'));
     initChartHoverDelegation();
 
+    // Navigation tablist
     initTablistKeyboardNav(document.getElementById('mainNavTabs'), '.nav-tab', (el) => el.dataset.tab, switchTab);
-
     document.querySelectorAll('.nav-tab').forEach((btn) => {
       btn.addEventListener('click', (e) => switchTab(btn.dataset.tab, { focusHeading: e.detail === 0 }));
     });
 
-    document.getElementById('btnThemeToggle').addEventListener('click', () => {
-      const next = document.documentElement.dataset.theme === 'light' ? 'dark' : 'light';
-      applyTheme(next);
-    });
-    window.addEventListener('storage', (e) => {
-      if (e.key === 'winpurge-theme') {
-        applyTheme(e.newValue === 'light' ? 'light' : 'dark');
-      }
+    // Health device list tablist
+    const deviceList = document.getElementById('healthDeviceList');
+    const selectDevice = (devId) => {
+      activeHealthDevice = devId;
+      hoveredChart = null;
+      hideChartOverlay(document.getElementById('tmDeviceChartHost')?.querySelector('.chart-canvas-wrap'));
+      renderHealthTab();
+    };
+    initTablistKeyboardNav(deviceList, '.tm-device-item', (el) => el.dataset.device, selectDevice);
+    deviceList?.addEventListener('click', (e) => {
+      const btn = e.target.closest('.tm-device-item[data-device]');
+      if (btn) selectDevice(btn.dataset.device);
     });
 
+    // Theme radios (Settings page)
+    document.querySelectorAll('input[name="themeChoice"]').forEach((r) => {
+      r.addEventListener('change', () => {
+        if (r.checked) applyTheme(r.value);
+      });
+    });
+    window.addEventListener('storage', (e) => {
+      if (e.key === 'winpurge-theme') applyTheme(e.newValue === 'light' ? 'light' : 'dark');
+    });
+
+    // Admin & upgrade
     document.getElementById('adminBadge')?.addEventListener('click', () => {
       if ((scanData?.system?.isAdmin ?? serverIsAdmin) !== false) return;
       elevateAdminNow();
     });
     document.getElementById('btnElevateAdmin')?.addEventListener('click', elevateAdminNow);
-    document.getElementById('btnUpgradeServer').addEventListener('click', triggerServerUpgrade);
+    document.getElementById('btnSettingsElevate')?.addEventListener('click', elevateAdminNow);
+    document.getElementById('btnUpgradeServer')?.addEventListener('click', triggerServerUpgrade);
 
-    document.getElementById('btnFlushRamTop').addEventListener('click', flushRamNow);
-    document.getElementById('btnFlushRamPanel').addEventListener('click', flushRamNow);
-    document.getElementById('btnFlushRamHealth').addEventListener('click', flushRamNow);
-    document.getElementById('btnOpenHealthFromOverview').addEventListener('click', (e) => switchTab('tab-health', { focusHeading: e.detail === 0 }));
-    document.getElementById('btnRefreshHealth').addEventListener('click', () => loadSystemScan(true));
-    document.getElementById('chkHealthLive').addEventListener('change', (e) => {
-      syncSwitchControl(e.target);
+    // Home actions
+    document.getElementById('btnRescan')?.addEventListener('click', () => loadSystemScan(true));
+    document.getElementById('btnOptimizeEverythingNow')?.addEventListener('click', () => {
+      openReviewDialog({ selectRecommended: true });
+    });
+    document.getElementById('btnCustomizePerf')?.addEventListener('click', (e) => switchTab('tab-perf', { focusHeading: e.detail === 0 }));
+    document.getElementById('btnCustomizeBloat')?.addEventListener('click', (e) => switchTab('tab-bloat', { focusHeading: e.detail === 0 }));
+    document.getElementById('btnCustomizeSpace')?.addEventListener('click', (e) => switchTab('tab-space', { focusHeading: e.detail === 0 }));
+    document.getElementById('btnCustomizeEdge')?.addEventListener('click', (e) => switchTab('tab-edge', { focusHeading: e.detail === 0 }));
+    document.getElementById('btnCustomizeTweaks')?.addEventListener('click', (e) => switchTab('tab-tweaks', { focusHeading: e.detail === 0 }));
+    document.getElementById('btnFlushRamTop')?.addEventListener('click', flushRamNow);
+    document.getElementById('btnFlushRamHealth')?.addEventListener('click', flushRamNow);
+    document.getElementById('btnOpenHealthFromOverview')?.addEventListener('click', (e) => switchTab('tab-health', { focusHeading: e.detail === 0 }));
+
+    // Home result InfoBar
+    document.getElementById('btnDismissResultBanner')?.addEventListener('click', () => {
+      const bar = document.getElementById('homeResultBanner');
+      if (bar) bar.hidden = true;
+    });
+    document.getElementById('btnOpenLogFromBanner')?.addEventListener('click', openConsole);
+
+    // Health controls
+    document.getElementById('btnRefreshHealth')?.addEventListener('click', () => loadSystemScan(true));
+    document.getElementById('chkHealthLive')?.addEventListener('change', (e) => {
+      syncSwitchStateLabel(e.target);
       syncHealthStream();
     });
     document.addEventListener('visibilitychange', syncHealthStream);
     window.addEventListener('beforeunload', closeTelemetryStream);
-
-    document.getElementById('healthDiagList').addEventListener('click', (e) => {
+    document.getElementById('healthDiagList')?.addEventListener('click', (e) => {
       const btn = e.target.closest('[data-jump-tab]');
-      if (btn && btn.dataset.jumpTab) {
-        switchTab(btn.dataset.jumpTab, { focusHeading: e.detail === 0 });
-      }
-    });
-    document.getElementById('btnRescan').addEventListener('click', () => loadSystemScan(true));
-    document.getElementById('btnOpenConsole').addEventListener('click', openConsole);
-
-    const consoleDialog = document.getElementById('consoleModal');
-    document.getElementById('btnCloseConsole').addEventListener('click', (e) => {
-      if (!supportsTopLayerExit()) {
-        e.preventDefault();
-        closeTopLayer(consoleDialog);
-      }
-    });
-    consoleDialog.addEventListener('cancel', (e) => {
-      if (!supportsTopLayerExit()) {
-        e.preventDefault();
-        closeTopLayer(consoleDialog);
-      }
+      if (btn?.dataset.jumpTab) switchTab(btn.dataset.jumpTab, { focusHeading: e.detail === 0 });
     });
 
-    const revertDialog = document.getElementById('revertConfirmDialog');
-    document.getElementById('btnRevertDefaults').addEventListener('click', () => {
-      revertDialog.returnValue = '';
-      revertDialog.showModal();
-    });
-    revertDialog.addEventListener('close', () => {
-      const choice = revertDialog.returnValue;
-      revertDialog.returnValue = '';
-      if (choice !== 'confirm') return;
-      const dryRun = Boolean(document.getElementById('chkDryRun')?.checked);
-      const showTerminal = Boolean(document.getElementById('chkShowTerminal')?.checked);
-      runJobInConsole('Restore Windows Defaults', dryRun, () =>
-        apiPost('/api/revert', { dryRun, showTerminal })
-      );
-    });
-
-    // Overview 1-Click Actions
-    document.getElementById('btnOptimizeEverythingNow').addEventListener('click', () => {
-      const includeWebView2 = Boolean(document.getElementById('chkHomeIncludeWebView2')?.checked);
-      runBestConfig({
-        includeEdge: true,
-        includeWebView2,
-        includeSpace: true,
-        includeBloat: true
+    // Customize selection helpers (NO direct execute buttons)
+    document.getElementById('btnSelectRecPerf')?.addEventListener('click', () => {
+      (scanData?.performance || []).forEach((p) => {
+        if (!p.applied && p.recommended) selected.performance.add(p.id);
       });
+      renderPerfTab();
+      updatePendingBar();
     });
-
-    document.getElementById('btnApplyProfileTop').addEventListener('click', () => {
-      runBestConfig();
-    });
-
-    document.getElementById('btnOneClickBestConfig').addEventListener('click', () => {
-      runBestConfig();
-    });
-
-    document.getElementById('chkHomeIncludeWebView2').addEventListener('change', (e) => {
-      const checked = Boolean(e.target.checked);
-      syncSwitchControl(e.target);
-      if (checked) {
-        selected.edge.add('edge-webview2');
-      } else {
-        selected.edge.delete('edge-webview2');
-      }
-      renderEdgeTab();
-      updateTelemetryCounters();
-    });
-
-    document.getElementById('btnOneClickCleanSpace').addEventListener('click', () => {
-      if (!scanData) return;
-      const spaceIds = new Set();
-      (scanData.space || []).forEach((s) => {
-        if ((Number(s.size) || 0) > 0) spaceIds.add(s.id);
-      });
-      if (spaceIds.size === 0) {
-        showConsoleNotice('Disk Cleanup', 'All tracked temporary folders and shader caches are already clean.');
-        return;
-      }
-      executePayload(makeEmptySets({ space: spaceIds }), 'Clean All Junk');
-    });
-
-    document.getElementById('btnOneClickRemoveEdge').addEventListener('click', () => {
-      if (!scanData) return;
-      const edgeIds = new Set();
-      (scanData.edge?.components || []).forEach((c) => {
-        if (c.installed && c.recommended) edgeIds.add(c.id);
-      });
-      if (document.getElementById('chkHomeIncludeWebView2')?.checked) {
-        edgeIds.add('edge-webview2');
-      } else {
-        edgeIds.delete('edge-webview2');
-      }
-      if (edgeIds.size === 0) {
-        showConsoleNotice('Microsoft Edge', 'Microsoft Edge components are already removed.');
-        return;
-      }
-      executePayload(makeEmptySets({ edge: edgeIds }), 'Remove Microsoft Edge');
-    });
-
-    document.getElementById('btnOneClickRemoveBloat').addEventListener('click', () => {
-      if (!scanData) return;
-      const bloatIds = new Set();
-      (scanData.bloat || []).forEach((b) => {
-        if (b.installed && b.recommended) bloatIds.add(b.id);
-      });
-      if (bloatIds.size === 0) {
-        showConsoleNotice('Windows Bloatware', 'All recommended bloatware apps are already removed.');
-        return;
-      }
-      executePayload(makeEmptySets({ bloat: bloatIds }), 'Remove Windows Slop');
-    });
-
-    document.getElementById('btnCustomizePerf').addEventListener('click', (e) => switchTab('tab-perf', { focusHeading: e.detail === 0 }));
-    document.getElementById('btnCustomizeSpace').addEventListener('click', (e) => switchTab('tab-space', { focusHeading: e.detail === 0 }));
-    document.getElementById('btnCustomizeEdge').addEventListener('click', (e) => switchTab('tab-edge', { focusHeading: e.detail === 0 }));
-    document.getElementById('btnCustomizeBloat').addEventListener('click', (e) => switchTab('tab-bloat', { focusHeading: e.detail === 0 }));
-
-    // Performance Filters & Apply
-    document.querySelectorAll('#perfCategoryPills .filter-pill').forEach((btn) => {
-      btn.addEventListener('click', () => {
-        activePerfCategory = btn.dataset.pcat;
-        document.querySelectorAll('#perfCategoryPills .filter-pill').forEach((b) => {
-          b.classList.toggle('active', b === btn);
-        });
-        renderPerfTab();
-      });
-    });
-
-    document.getElementById('btnApplyPerfNow').addEventListener('click', () => {
-      if (!scanData) return;
-      if (selected.performance.size === 0) {
-        (scanData.performance || []).forEach((p) => {
-          if (!p.applied && p.recommended) selected.performance.add(p.id);
-        });
-        renderPerfTab();
-        updateTelemetryCounters();
-      }
-      if (selected.performance.size === 0) {
-        showConsoleNotice('Performance', 'All recommended hardware optimizations are already active.');
-        return;
-      }
-      executePayload(makeEmptySets({ performance: selected.performance }), 'Apply Performance Optimizations');
-    });
-
-    // Edge Tab Apply
-    document.getElementById('btnNukeEdgeNow').addEventListener('click', () => {
-      if (!scanData) return;
-      if (selected.edge.size === 0 && scanData.edge?.components) {
-        scanData.edge.components.forEach((c) => {
-          if (c.recommended) selected.edge.add(c.id);
-        });
-        renderEdgeTab();
-        updateTelemetryCounters();
-      }
-      if (selected.edge.size === 0) {
-        showConsoleNotice('Microsoft Edge', 'Select at least one Edge component to remove.');
-        return;
-      }
-      executePayload(makeEmptySets({ edge: selected.edge }), 'Remove Microsoft Edge');
-    });
-
-    // Space Tab Apply
-    document.getElementById('btnSelectAllSpace').addEventListener('click', () => {
-      (scanData?.space || []).forEach((s) => {
-        if ((Number(s.size) || 0) > 0) selected.space.add(s.id);
-      });
-      renderSpaceTab();
-      updateTelemetryCounters();
-    });
-
-    document.getElementById('btnCleanSpaceNow').addEventListener('click', () => {
-      if (!scanData) return;
-      if (selected.space.size === 0) {
-        (scanData.space || []).forEach((s) => {
-          if ((Number(s.size) || 0) > 0) selected.space.add(s.id);
-        });
-        renderSpaceTab();
-        updateTelemetryCounters();
-      }
-      if (selected.space.size === 0) {
-        showConsoleNotice('Disk Cleanup', 'No reclaimable cache folders found.');
-        return;
-      }
-      executePayload(makeEmptySets({ space: selected.space }), 'Disk Cleanup');
-    });
-
-    // Bloatware Apps & Privacy & System UI Tabs
-    document.getElementById('bloatSearchInput').addEventListener('input', (e) => {
-      bloatSearchQuery = e.target.value.trim();
-      renderBloatTab();
-    });
-
-    document.getElementById('chkShowInstalledOnly').addEventListener('change', (e) => {
-      syncSwitchControl(e.target);
-      showInstalledOnly = e.target.checked;
-      renderBloatTab();
-    });
-
-    document.querySelectorAll('#bloatCategoryPills .filter-pill').forEach((btn) => {
-      btn.addEventListener('click', () => {
-        activeBloatCategory = btn.dataset.cat;
-        document.querySelectorAll('#bloatCategoryPills .filter-pill').forEach((b) => {
-          b.classList.toggle('active', b === btn);
-        });
-        renderBloatTab();
-      });
-    });
-
-    document.getElementById('btnSelectAllBloat')?.addEventListener('click', () => {
-      if (!scanData) return;
-      getFilteredBloatItems().forEach((b) => {
-        if (b.installed) selected.bloat.add(b.id);
-      });
-      renderBloatTab();
-      updateTelemetryCounters();
-    });
-
-    document.getElementById('btnRemoveSelectedBloat')?.addEventListener('click', () => {
-      if (!scanData) return;
-      if (selected.bloat.size === 0) {
-        (scanData.bloat || []).forEach((b) => {
-          if (b.installed && b.recommended) selected.bloat.add(b.id);
-        });
-        renderBloatTab();
-        updateTelemetryCounters();
-      }
-      if (selected.bloat.size === 0) {
-        showConsoleNotice('Bloatware Apps', 'No removable bloatware apps selected or found.');
-        return;
-      }
-      executePayload(makeEmptySets({ bloat: selected.bloat }), 'Remove Selected Apps');
-    });
-
-    document.getElementById('btnSelectUnappliedTweaks').addEventListener('click', () => {
+    document.getElementById('btnSelectUnappliedTweaks')?.addEventListener('click', () => {
       selected.tweaks.clear();
       (scanData?.tweaks || []).forEach((t) => {
         if (!t.applied) selected.tweaks.add(t.id);
       });
       renderTweaksTab();
-      updateTelemetryCounters();
+      updatePendingBar();
     });
-
-    document.getElementById('btnSelectAllTweaks').addEventListener('click', () => {
+    document.getElementById('btnSelectAllTweaks')?.addEventListener('click', () => {
       (scanData?.tweaks || []).forEach((t) => selected.tweaks.add(t.id));
       renderTweaksTab();
-      updateTelemetryCounters();
+      updatePendingBar();
+    });
+    document.getElementById('bloatSearchInput')?.addEventListener('input', (e) => {
+      bloatSearchQuery = e.target.value.trim();
+      renderBloatTab();
+    });
+    document.getElementById('chkShowInstalledOnly')?.addEventListener('change', (e) => {
+      syncSwitchStateLabel(e.target);
+      showInstalledOnly = e.target.checked;
+      renderBloatTab();
+    });
+    document.getElementById('btnSelectAllBloat')?.addEventListener('click', () => {
+      getFilteredBloatItems().forEach((b) => {
+        if (b.installed) selected.bloat.add(b.id);
+      });
+      renderBloatTab();
+      updatePendingBar();
+    });
+    document.getElementById('btnSelectRecEdge')?.addEventListener('click', () => {
+      (scanData?.edge?.components || []).forEach((c) => {
+        if (c.installed && c.recommended) selected.edge.add(c.id);
+      });
+      renderEdgeTab();
+      updatePendingBar();
+    });
+    document.getElementById('btnSelectAllSpace')?.addEventListener('click', () => {
+      (scanData?.space || []).forEach((s) => {
+        if ((Number(s.size) || 0) > 0) selected.space.add(s.id);
+      });
+      renderSpaceTab();
+      updatePendingBar();
     });
 
-    document.getElementById('btnApplyTweaksNow').addEventListener('click', () => {
-      if (!scanData) return;
-      if (selected.tweaks.size === 0) {
-        (scanData.tweaks || []).forEach((t) => {
-          if (!t.applied && t.recommended) selected.tweaks.add(t.id);
-        });
-        renderTweaksTab();
-        updateTelemetryCounters();
-      }
-      if (selected.tweaks.size === 0) {
-        showConsoleNotice('Privacy & System UI', 'All recommended privacy tweaks are already active.');
-        return;
-      }
-      executePayload(makeEmptySets({ tweaks: selected.tweaks }), 'Apply Privacy & UI Tweaks');
+    // Settings safety switches
+    ['chkRestorePoint', 'chkShowTerminal', 'chkDryRun'].forEach((id) => {
+      document.getElementById(id)?.addEventListener('change', (e) => {
+        syncSwitchStateLabel(e.target);
+      });
     });
+    document.getElementById('btnOpenConsole')?.addEventListener('click', openConsole);
 
-    // Safety Options Popover & Contextual Queue Dock
-    document.getElementById('chkRestorePoint').addEventListener('change', (e) => {
-      syncSwitchControl(e.target);
-      updateSafetySummaryBadge();
-    });
-    document.getElementById('chkShowTerminal').addEventListener('change', (e) => {
-      syncSwitchControl(e.target);
-      updateSafetySummaryBadge();
-    });
-    document.getElementById('chkDryRun').addEventListener('change', (e) => {
-      syncSwitchControl(e.target);
-      updateSafetySummaryBadge();
-      updateTelemetryCounters();
-    });
+    // Pending bar -> Review dialog
     document.getElementById('btnClearSelectionQueue')?.addEventListener('click', clearSelectionQueue);
-    document.getElementById('btnExecuteAll').addEventListener('click', () => executePayload());
+    document.getElementById('btnExecuteAll')?.addEventListener('click', () => openReviewDialog({ selectRecommended: false }));
+
+    // Review dialog
+    const reviewDialog = document.getElementById('reviewDialog');
+    document.getElementById('btnCancelReview')?.addEventListener('click', () => closeTopLayer(reviewDialog));
+    reviewDialog?.addEventListener('cancel', (e) => {
+      if (!supportsTopLayerExit()) {
+        e.preventDefault();
+        closeTopLayer(reviewDialog);
+      }
+    });
+    document.getElementById('btnConfirmApply')?.addEventListener('click', async () => {
+      await closeTopLayer(reviewDialog);
+      executeSelected();
+    });
+
+    // Activity log dialog
+    const consoleDialog = document.getElementById('consoleModal');
+    document.getElementById('btnCloseConsole')?.addEventListener('click', (e) => {
+      if (!supportsTopLayerExit()) {
+        e.preventDefault();
+        closeTopLayer(consoleDialog);
+      }
+    });
+    consoleDialog?.addEventListener('cancel', (e) => {
+      if (!supportsTopLayerExit()) {
+        e.preventDefault();
+        closeTopLayer(consoleDialog);
+      }
+    });
+
+    // Restore defaults dialog
+    const revertDialog = document.getElementById('revertConfirmDialog');
+    document.getElementById('btnRevertDefaults')?.addEventListener('click', () => {
+      if (!revertDialog) return;
+      revertDialog.returnValue = '';
+      revertDialog.showModal();
+    });
+    revertDialog?.addEventListener('close', () => {
+      const choice = revertDialog.returnValue;
+      revertDialog.returnValue = '';
+      if (choice !== 'confirm') return;
+      const dryRun = Boolean(document.getElementById('chkDryRun')?.checked);
+      const showTerminal = Boolean(document.getElementById('chkShowTerminal')?.checked);
+      lastRunContext = null;
+      runJobInConsole('Restore Windows defaults', dryRun, () =>
+        apiPost('/api/revert', { dryRun, showTerminal })
+      );
+    });
 
     checkServerCapabilities();
     loadSystemScan(false);
