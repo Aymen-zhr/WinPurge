@@ -87,6 +87,8 @@
 
     /* Motion */
     --ease-fluent: cubic-bezier(0, 0, 0, 1);
+    --ease-glide: cubic-bezier(0.22, 1, 0.36, 1);
+    --ease-stage: cubic-bezier(0.16, 1, 0.3, 1);
   }
 
   :root[data-theme="dark"],
@@ -341,6 +343,57 @@
     text-decoration: underline;
   }
 
+  /* Quick Find sidebar trigger */
+  .nav-search-btn {
+    display: flex;
+    align-items: center;
+    gap: var(--sp-2);
+    inline-size: 100%;
+    block-size: 34px;
+    margin-block-end: var(--sp-4);
+    padding-inline: var(--sp-3);
+    border: 1px solid var(--card-stroke);
+    border-radius: var(--r-control);
+    background: var(--card);
+    color: var(--text-2);
+    font-size: 13px;
+    text-align: start;
+    cursor: pointer;
+    flex-shrink: 0;
+  }
+
+  .nav-search-btn:hover {
+    background: var(--card-hover);
+    border-color: var(--control-stroke);
+    color: var(--text);
+  }
+
+  .nav-search-btn svg {
+    flex-shrink: 0;
+    color: var(--text-3);
+  }
+
+  .nav-search-label {
+    flex: 1;
+    min-inline-size: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .kbd-hint {
+    font-family: var(--font-sans);
+    font-size: 11px;
+    line-height: 1.2;
+    padding: 2px 5px;
+    border: 1px solid var(--card-stroke);
+    border-radius: 3px;
+    background: var(--bg);
+    color: var(--text-3);
+    white-space: nowrap;
+    flex-shrink: 0;
+  }
+
   .sidebar-nav {
     position: relative;
     display: flex;
@@ -420,16 +473,16 @@
     color: var(--text);
   }
 
-  /* 3px x 16px accent pill centered on left edge of selected item */
+  /* 3px x 18px accent pill centered on left edge of selected item */
   @supports (position-anchor: --active-nav) {
     .sidebar-nav::before {
       content: "";
       position: absolute;
       position-anchor: --active-nav;
-      inset-block-start: calc(anchor(top) + 10px);
+      inset-block-start: calc(anchor(top) + 9px);
       inset-inline-start: anchor(left);
       inline-size: 3px;
-      block-size: 16px;
+      block-size: 18px;
       border-radius: 2px;
       background: var(--accent);
       pointer-events: none;
@@ -441,10 +494,10 @@
     .nav-tab.active::before {
       content: "";
       position: absolute;
-      inset-block-start: 10px;
+      inset-block-start: 9px;
       inset-inline-start: 0;
       inline-size: 3px;
-      block-size: 16px;
+      block-size: 18px;
       border-radius: 2px;
       background: var(--accent);
     }
@@ -476,6 +529,15 @@
 
     .sidebar-nav {
       inline-size: 100%;
+    }
+
+    .nav-search-btn {
+      inline-size: 40px;
+      block-size: 36px;
+      margin-inline: auto;
+      padding-inline: 0;
+      justify-content: center;
+      gap: 0;
     }
 
     .nav-tab {
@@ -616,23 +678,24 @@
   }
 
   input[type="checkbox"][switch] {
-    cursor: pointer;
-    margin: 0;
-    flex-shrink: 0;
-  }
-
-  html.no-native-switch input[type="checkbox"][switch] {
     appearance: none;
     position: relative;
     inline-size: 40px;
     block-size: 20px;
+    margin: 0;
     border: 1px solid var(--control-stroke);
     border-radius: 10px;
     background: var(--control);
     vertical-align: middle;
+    cursor: pointer;
+    flex-shrink: 0;
   }
 
-  html.no-native-switch input[type="checkbox"][switch]::after {
+  input[type="checkbox"][switch]:hover:not(:disabled) {
+    background: var(--card-hover);
+  }
+
+  input[type="checkbox"][switch]::after {
     content: "";
     position: absolute;
     inset-block-start: 3px;
@@ -641,16 +704,27 @@
     block-size: 12px;
     border-radius: 50%;
     background: var(--text-2);
+    transform: translateX(0);
   }
 
-  html.no-native-switch input[type="checkbox"][switch]:checked {
+  input[type="checkbox"][switch]:checked {
     background: var(--accent);
     border-color: var(--accent);
   }
 
-  html.no-native-switch input[type="checkbox"][switch]:checked::after {
-    translate: 20px 0;
+  input[type="checkbox"][switch]:checked:hover:not(:disabled) {
+    background: var(--accent-hover);
+    border-color: var(--accent-hover);
+  }
+
+  input[type="checkbox"][switch]:checked::after {
+    transform: translateX(20px);
     background: var(--on-accent);
+  }
+
+  input[type="checkbox"][switch]:disabled {
+    opacity: 0.45;
+    cursor: default;
   }
 
   /* Fluent Checkbox */
@@ -902,6 +976,330 @@
     margin-block-start: var(--sp-1);
     font-size: 14px;
     color: var(--text-2);
+  }
+
+  /* ---- Home: Impact Preview Row ---- */
+  .impact-row {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--sp-2) var(--sp-4);
+    margin-block-start: var(--sp-3);
+    font-size: 13px;
+    color: var(--text-2);
+    font-variant-numeric: tabular-nums;
+  }
+
+  .impact-pill strong {
+    color: var(--text);
+    font-weight: 600;
+  }
+
+  /* ---- Home: Beginner 3-Step Guide Strip ---- */
+  .guide-card {
+    margin-block-end: var(--sp-4);
+    padding: var(--sp-3) var(--sp-4) var(--sp-4);
+    background: var(--card);
+    border: 1px solid var(--card-stroke);
+    border-radius: var(--r-control);
+  }
+
+  .guide-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--sp-3);
+    margin-block-end: var(--sp-2);
+  }
+
+  .guide-heading {
+    font-size: 13px;
+    font-weight: 600;
+    color: var(--text);
+  }
+
+  .guide-steps {
+    list-style: none;
+    padding: 0;
+    margin: 0;
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: var(--sp-4);
+  }
+
+  .guide-step {
+    display: flex;
+    align-items: flex-start;
+    gap: var(--sp-2);
+    min-inline-size: 0;
+  }
+
+  .guide-step-num {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    inline-size: 20px;
+    block-size: 20px;
+    border-radius: 50%;
+    background: var(--control);
+    border: 1px solid var(--card-stroke);
+    font-size: 11px;
+    font-weight: 600;
+    color: var(--text-2);
+    flex-shrink: 0;
+    margin-block-start: 1px;
+  }
+
+  .guide-step-copy {
+    display: flex;
+    flex-direction: column;
+    gap: 1px;
+    min-inline-size: 0;
+  }
+
+  .guide-step-title {
+    font-size: 13px;
+    font-weight: 600;
+    color: var(--text);
+  }
+
+  .guide-step-desc {
+    font-size: 12px;
+    color: var(--text-2);
+    line-height: 1.38;
+  }
+
+  @container main (inline-size < 680px) {
+    .guide-steps {
+      grid-template-columns: 1fr;
+      gap: var(--sp-3);
+    }
+  }
+
+  /* ---- Home: 4-Card Goal Picker ---- */
+  .goal-grid {
+    display: grid;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: var(--sp-2);
+  }
+
+  .goal-card {
+    appearance: none;
+    position: relative;
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: var(--sp-1);
+    padding: var(--sp-3) var(--sp-4);
+    border: 1px solid var(--card-stroke);
+    border-radius: var(--r-control);
+    background: var(--card);
+    color: var(--text);
+    text-align: start;
+    cursor: pointer;
+  }
+
+  .goal-card:hover {
+    background: var(--card-hover);
+    border-color: var(--control-stroke);
+  }
+
+  .goal-card[aria-checked="true"] {
+    background: color-mix(in oklab, var(--accent) 10%, var(--card));
+    border-color: color-mix(in oklab, var(--accent) 55%, var(--card-stroke));
+  }
+
+  .goal-card-top {
+    display: flex;
+    align-items: baseline;
+    flex-wrap: wrap;
+    gap: var(--sp-2);
+  }
+
+  .goal-title {
+    font-size: 14px;
+    font-weight: 600;
+    color: var(--text);
+  }
+
+  .goal-tag {
+    font-size: 11px;
+    font-weight: 500;
+    color: var(--accent-text);
+  }
+
+  .goal-desc {
+    font-size: 12px;
+    color: var(--text-2);
+    line-height: 1.38;
+  }
+
+  @container main (inline-size < 780px) {
+    .goal-grid {
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+  }
+
+  @container main (inline-size < 460px) {
+    .goal-grid {
+      grid-template-columns: 1fr;
+    }
+  }
+
+  /* ---- Preset Mode Bars (Performance, Privacy, Apps) ---- */
+  .preset-bar-wrap {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    flex-wrap: wrap;
+    gap: var(--sp-2) var(--sp-4);
+    margin-block-end: var(--sp-4);
+  }
+
+  .preset-bar-controls {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: var(--sp-2);
+  }
+
+  .preset-bar {
+    position: relative;
+    display: inline-flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 2px;
+    padding: 3px;
+    border: 1px solid var(--card-stroke);
+    border-radius: var(--r-control);
+    background: var(--card);
+  }
+
+  .preset-btn {
+    position: relative;
+    z-index: 1;
+    appearance: none;
+    block-size: 30px;
+    padding-inline: var(--sp-3);
+    border: 0;
+    border-radius: 3px;
+    background: transparent;
+    color: var(--text-2);
+    font-size: 13px;
+    font-weight: 500;
+    cursor: pointer;
+    white-space: nowrap;
+  }
+
+  .preset-btn:hover {
+    color: var(--text);
+  }
+
+  .preset-btn[aria-checked="true"] {
+    color: var(--text);
+  }
+
+  #perfPresetBar .preset-btn[aria-checked="true"] {
+    anchor-name: --preset-perf;
+  }
+
+  #privacyPresetBar .preset-btn[aria-checked="true"] {
+    anchor-name: --preset-privacy;
+  }
+
+  #appsPresetBar .preset-btn[aria-checked="true"] {
+    anchor-name: --preset-apps;
+  }
+
+  @supports (position-anchor: --preset-perf) {
+    .preset-bar::before {
+      content: "";
+      position: absolute;
+      inset-block: 3px;
+      border-radius: 3px;
+      background: var(--nav-selected);
+      border: 1px solid var(--control-stroke);
+      pointer-events: none;
+      opacity: 0;
+      z-index: 0;
+    }
+
+    #perfPresetBar.has-active-preset::before {
+      position-anchor: --preset-perf;
+      inset-inline-start: anchor(left);
+      inset-inline-end: anchor(right);
+      opacity: 1;
+    }
+
+    #privacyPresetBar.has-active-preset::before {
+      position-anchor: --preset-privacy;
+      inset-inline-start: anchor(left);
+      inset-inline-end: anchor(right);
+      opacity: 1;
+    }
+
+    #appsPresetBar.has-active-preset::before {
+      position-anchor: --preset-apps;
+      inset-inline-start: anchor(left);
+      inset-inline-end: anchor(right);
+      opacity: 1;
+    }
+  }
+
+  @supports not (position-anchor: --preset-perf) {
+    .preset-btn[aria-checked="true"] {
+      background: var(--nav-selected);
+      box-shadow: inset 0 0 0 1px var(--control-stroke);
+    }
+  }
+
+  .preset-custom-pill {
+    display: inline-flex;
+    align-items: center;
+    block-size: 24px;
+    padding-inline: var(--sp-2);
+    border: 1px solid color-mix(in oklab, var(--accent) 45%, var(--card-stroke));
+    border-radius: var(--r-control);
+    background: color-mix(in oklab, var(--accent) 10%, var(--card));
+    color: var(--accent-text);
+    font-size: 12px;
+    font-weight: 500;
+  }
+
+  .preset-summary {
+    font-size: 12px;
+    color: var(--text-3);
+    font-variant-numeric: tabular-nums;
+  }
+
+  .preset-note {
+    margin-block-end: var(--sp-4);
+    padding: var(--sp-2) var(--sp-4);
+    border: 1px solid var(--card-stroke);
+    border-inline-start: 3px solid var(--warn-text);
+    border-radius: var(--r-control);
+    background: var(--card);
+    color: var(--text-2);
+    font-size: 13px;
+  }
+
+  .preset-io-status {
+    margin-block-start: var(--sp-2);
+    font-size: 13px;
+    color: var(--text-2);
+  }
+
+  .preset-io-status.is-error {
+    color: var(--critical-text);
+  }
+
+  .sr-only {
+    position: absolute;
+    inline-size: 1px;
+    block-size: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
   }
 
   @container main (inline-size < 520px) {
@@ -1318,13 +1716,15 @@
     display: inline-flex;
     align-items: center;
     justify-content: center;
-    inline-size: 32px;
-    block-size: 32px;
-    padding: 0;
+    gap: 4px;
+    block-size: 28px;
+    padding-inline: var(--sp-2);
     border: 0;
     border-radius: var(--r-control);
     background: transparent;
     color: var(--text-2);
+    font-size: 12px;
+    white-space: nowrap;
     cursor: pointer;
   }
 
@@ -1335,6 +1735,21 @@
 
   .setting-expander-btn[aria-expanded="true"] svg {
     rotate: 180deg;
+  }
+
+  .setting-expander-label {
+    display: inline;
+  }
+
+  @container main (inline-size < 540px) {
+    .setting-expander-label {
+      display: none;
+    }
+
+    .setting-expander-btn {
+      inline-size: 28px;
+      padding-inline: 0;
+    }
   }
 
   .setting-why-note {
@@ -1348,14 +1763,43 @@
   .setting-why-note[data-expanded="true"] {
     block-size: auto;
     opacity: 1;
+  }
+
+  .setting-why-inner {
     padding: var(--sp-3) var(--sp-4);
     border-block-start: 1px solid var(--card-stroke);
+    display: flex;
+    flex-direction: column;
+    gap: var(--sp-2);
+  }
+
+  .setting-why-plain {
+    color: var(--text);
+    line-height: 1.45;
+  }
+
+  .setting-why-tech-block {
+    padding-block-start: var(--sp-2);
+    border-block-start: 1px solid var(--card-stroke);
+    color: var(--text-3);
+    overflow-wrap: anywhere;
+    line-height: 1.45;
+  }
+
+  .setting-why-tech-label {
+    font-weight: 600;
+    color: var(--text-2);
+    margin-inline-end: 4px;
   }
 
   .setting-why-meta {
-    margin-block-start: var(--sp-1);
+    margin-block-start: 2px;
     color: var(--text-3);
     overflow-wrap: anywhere;
+  }
+
+  .row-status.is-advanced {
+    color: var(--text-2);
   }
 
   .toolbar-row {
@@ -2196,6 +2640,219 @@
     font-variant-numeric: tabular-nums;
   }
 
+  .review-impact-grid {
+    display: grid;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: var(--sp-3);
+    margin-block-start: var(--sp-3);
+    padding: var(--sp-3);
+    background: var(--bg);
+    border: 1px solid var(--card-stroke);
+    border-radius: var(--r-control);
+  }
+
+  .review-impact-item {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    min-inline-size: 0;
+  }
+
+  .review-impact-label {
+    font-size: 11px;
+    color: var(--text-3);
+  }
+
+  .review-impact-value {
+    font-size: 13px;
+    font-weight: 600;
+    color: var(--text);
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  .review-safety-line {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+  }
+
+  .review-safety-toggles {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--sp-2);
+  }
+
+  .btn-link-sm {
+    appearance: none;
+    border: 0;
+    background: transparent;
+    padding: 0;
+    font-size: 12px;
+    color: var(--accent-text);
+    cursor: pointer;
+    white-space: nowrap;
+  }
+
+  .btn-link-sm:hover {
+    text-decoration: underline;
+  }
+
+  @media (width <= 600px) {
+    .review-impact-grid {
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+  }
+
+  /* Quick Find palette dialog */
+  .quick-find-dialog {
+    inline-size: min(620px, calc(100dvi - 32px));
+    margin-block-start: 10dvb;
+    margin-block-end: auto;
+  }
+
+  .quick-find-dialog[open] {
+    display: flex;
+    flex-direction: column;
+  }
+
+  .qf-head {
+    padding: var(--sp-3) var(--sp-4);
+    border-block-end: 1px solid var(--card-stroke);
+    display: flex;
+    flex-direction: column;
+    gap: var(--sp-2);
+  }
+
+  .qf-input-wrap {
+    display: flex;
+    align-items: center;
+    gap: var(--sp-2);
+    color: var(--text-2);
+  }
+
+  .qf-input {
+    flex: 1;
+    min-inline-size: 0;
+    block-size: 36px;
+    padding-inline: var(--sp-1);
+    border: 0;
+    background: transparent;
+    color: var(--text);
+    font-size: 15px;
+    outline: none;
+  }
+
+  .qf-input:focus-visible {
+    outline: none;
+  }
+
+  .qf-input::placeholder {
+    color: var(--text-3);
+  }
+
+  .qf-chips {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+  }
+
+  .qf-chip {
+    appearance: none;
+    block-size: 24px;
+    padding-inline: var(--sp-2);
+    border: 1px solid var(--card-stroke);
+    border-radius: var(--r-control);
+    background: var(--control);
+    color: var(--text-2);
+    font-size: 12px;
+    cursor: pointer;
+  }
+
+  .qf-chip:hover {
+    background: var(--card-hover);
+    border-color: var(--control-stroke);
+    color: var(--text);
+  }
+
+  .qf-results {
+    max-block-size: min(56dvb, 420px);
+    overflow-y: auto;
+    padding: var(--sp-2);
+    scrollbar-width: thin;
+    scrollbar-color: var(--control-stroke) transparent;
+  }
+
+  .qf-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--sp-3);
+    padding: var(--sp-2) var(--sp-3);
+    border-radius: var(--r-control);
+    border: 1px solid transparent;
+  }
+
+  .qf-row:hover,
+  .qf-row:focus-within {
+    background: var(--card-hover);
+    border-color: var(--card-stroke);
+  }
+
+  .qf-row-main {
+    flex: 1;
+    min-inline-size: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+  }
+
+  .qf-row-title-line {
+    display: flex;
+    align-items: baseline;
+    flex-wrap: wrap;
+    gap: var(--sp-2);
+  }
+
+  .qf-row-title {
+    font-size: 13px;
+    font-weight: 500;
+    color: var(--text);
+  }
+
+  .qf-row-meta {
+    font-size: 11px;
+    color: var(--text-3);
+  }
+
+  .qf-row-meta.is-warn {
+    color: var(--warn-text);
+  }
+
+  .qf-row-sub {
+    font-size: 12px;
+    color: var(--text-2);
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .qf-row-actions {
+    display: flex;
+    align-items: center;
+    gap: var(--sp-3);
+    flex-shrink: 0;
+  }
+
+  .qf-empty {
+    padding: var(--sp-6);
+    text-align: center;
+    font-size: 13px;
+    color: var(--text-3);
+  }
+
   /* Activity log dialog (ONLY place with monospace) */
   .console-dialog {
     inline-size: min(720px, calc(100dvi - 32px));
@@ -2324,7 +2981,7 @@
 }
 
 /* ==========================================================================
-   MOTION — Subtle, Fluent-like
+   MOTION — Fluid Windows 11 Fluent Craft (guarded by prefers-reduced-motion)
    ========================================================================== */
 @layer motion {
   @keyframes vt-out {
@@ -2333,10 +2990,43 @@
     }
   }
 
-  @keyframes vt-in {
+  @keyframes vt-in-forward {
     from {
       opacity: 0;
-      translate: 0 8px;
+      translate: 0 14px;
+    }
+  }
+
+  @keyframes vt-in-backward {
+    from {
+      opacity: 0;
+      translate: 0 -14px;
+    }
+  }
+
+  @keyframes auto-toggle-wave {
+    0% {
+      background-color: var(--card);
+      border-color: var(--card-stroke);
+    }
+    30% {
+      background-color: color-mix(in oklab, var(--accent) 11%, var(--card));
+      border-color: color-mix(in oklab, var(--accent) 48%, var(--card-stroke));
+    }
+    100% {
+      background-color: var(--card);
+      border-color: var(--card-stroke);
+    }
+  }
+
+  @keyframes device-detail-swap {
+    from {
+      opacity: 0;
+      translate: 0 6px;
+    }
+    to {
+      opacity: 1;
+      translate: 0 0;
     }
   }
 
@@ -2352,42 +3042,84 @@
 
   .btn,
   .nav-tab,
+  .nav-search-btn,
   .area-card,
+  .goal-card,
+  .preset-btn,
+  .qf-chip,
+  .qf-row,
   .setting-card-head,
   .settings-row,
   .expander-summary,
   .tm-device-item {
-    transition: background-color 83ms ease, border-color 83ms ease, color 83ms ease;
+    transition: background-color 120ms ease, border-color 120ms ease, color 120ms ease;
   }
 
   @media (prefers-reduced-motion: no-preference) {
     html:active-view-transition-type(forward)::view-transition-old(panel-stage),
     html:active-view-transition-type(backward)::view-transition-old(panel-stage) {
-      animation: vt-out 83ms var(--ease-fluent) both;
+      animation: vt-out 90ms var(--ease-fluent) both;
       mix-blend-mode: normal;
     }
 
-    html:active-view-transition-type(forward)::view-transition-new(panel-stage),
+    html:active-view-transition-type(forward)::view-transition-new(panel-stage) {
+      animation: vt-in-forward 220ms var(--ease-stage) both;
+      mix-blend-mode: normal;
+    }
+
     html:active-view-transition-type(backward)::view-transition-new(panel-stage) {
-      animation: vt-in 167ms var(--ease-fluent) both;
+      animation: vt-in-backward 220ms var(--ease-stage) both;
       mix-blend-mode: normal;
     }
 
     .sidebar-nav::before {
-      transition: inset-block-start 167ms var(--ease-fluent);
+      transition: inset-block-start 220ms var(--ease-glide), inset-inline-start 220ms var(--ease-glide);
+    }
+
+    .preset-bar::before {
+      transition: inset-inline-start 220ms var(--ease-glide), inset-inline-end 220ms var(--ease-glide), opacity 180ms ease;
+    }
+
+    input[type="checkbox"][switch] {
+      transition: background-color 150ms ease, border-color 150ms ease;
+    }
+
+    input[type="checkbox"][switch]::after {
+      transition: transform 180ms var(--ease-glide), background-color 150ms ease;
+    }
+
+    .setting-card.is-auto-toggled {
+      animation: auto-toggle-wave 380ms var(--ease-glide) var(--wave-delay, 0ms) both;
+    }
+
+    .tm-detail-card.is-device-swapping {
+      animation: device-detail-swap 160ms var(--ease-glide) both;
+    }
+
+    .bar-fill,
+    .subsystem-bar-fill,
+    .vram-bar-fill,
+    .drive-mini-fill,
+    .seg-part-primary,
+    .seg-part-cache {
+      transition: inline-size 360ms var(--ease-glide), background-color 180ms ease;
+    }
+
+    .core-bar-fill {
+      transition: block-size 360ms var(--ease-glide), background-color 180ms ease;
     }
 
     .expander-chevron,
     .setting-expander-btn svg {
-      transition: rotate 167ms var(--ease-fluent);
+      transition: rotate 200ms var(--ease-glide);
     }
 
     .expander-card::details-content {
       overflow: clip;
       contain: layout;
       transition-property: block-size, content-visibility;
-      transition-duration: 167ms;
-      transition-timing-function: var(--ease-fluent);
+      transition-duration: 200ms;
+      transition-timing-function: var(--ease-glide);
       transition-behavior: allow-discrete;
     }
 
@@ -2396,33 +3128,44 @@
     }
 
     .setting-why-note {
-      transition: block-size 167ms var(--ease-fluent), opacity 167ms var(--ease-fluent);
+      transition: block-size 200ms var(--ease-glide), opacity 200ms var(--ease-glide);
     }
 
     .content-dialog {
-      scale: 0.98;
+      scale: 0.985;
+      translate: 0 8px;
     }
 
     .content-dialog[open]:where(:not([data-closing])) {
       scale: 1;
-    }
-
-    @starting-style {
-      .content-dialog[open]:where(:not([data-closing])) {
-        scale: 0.98;
-      }
-    }
-
-    .pending-bar,
-    .info-bar {
       translate: 0 0;
     }
 
     @starting-style {
-      .pending-bar,
-      .info-bar {
+      .content-dialog[open]:where(:not([data-closing])) {
+        scale: 0.985;
+        translate: 0 8px;
+      }
+    }
+
+    .pending-bar {
+      translate: 0 0;
+    }
+
+    .pending-bar:where([hidden], [data-closing]) {
+      translate: 0 16px;
+    }
+
+    @starting-style {
+      .pending-bar {
         opacity: 0;
-        translate: 0 4px;
+        translate: 0 16px;
+      }
+
+      .info-bar,
+      .guide-card {
+        opacity: 0;
+        translate: 0 6px;
       }
     }
   }
@@ -2431,9 +3174,9 @@
   .content-dialog {
     opacity: 0;
     pointer-events: none;
-    transition-property: opacity, scale, display, overlay;
-    transition-duration: 167ms;
-    transition-timing-function: var(--ease-fluent);
+    transition-property: opacity, scale, translate, display, overlay;
+    transition-duration: 200ms;
+    transition-timing-function: var(--ease-glide);
     transition-behavior: allow-discrete;
   }
 
@@ -2449,8 +3192,8 @@
   .content-dialog::backdrop {
     background-color: rgb(0 0 0 / 0);
     transition-property: background-color, display, overlay;
-    transition-duration: 167ms;
-    transition-timing-function: var(--ease-fluent);
+    transition-duration: 200ms;
+    transition-timing-function: var(--ease-glide);
     transition-behavior: allow-discrete;
   }
 
@@ -2468,8 +3211,8 @@
   .pending-bar {
     opacity: 1;
     transition-property: display, opacity, translate;
-    transition-duration: 167ms;
-    transition-timing-function: var(--ease-fluent);
+    transition-duration: 220ms;
+    transition-timing-function: var(--ease-glide);
     transition-behavior: allow-discrete;
   }
 
@@ -2557,22 +3300,44 @@
       stroke: Highlight;
     }
 
-    html.no-native-switch input[type="checkbox"][switch] {
+    input[type="checkbox"][switch] {
       border: 1px solid ButtonText;
       background: Canvas;
     }
 
-    html.no-native-switch input[type="checkbox"][switch]::after {
+    input[type="checkbox"][switch]::after {
       background: CanvasText;
     }
 
-    html.no-native-switch input[type="checkbox"][switch]:checked {
+    input[type="checkbox"][switch]:checked {
       background: Highlight;
       border-color: Highlight;
     }
 
-    html.no-native-switch input[type="checkbox"][switch]:checked::after {
+    input[type="checkbox"][switch]:checked::after {
       background: HighlightText;
+    }
+
+    .preset-bar,
+    .goal-card,
+    .guide-card,
+    .nav-search-btn,
+    .preset-note,
+    .review-impact-grid,
+    .qf-chip {
+      border-color: CanvasText;
+      background: Canvas;
+      color: CanvasText;
+    }
+
+    .goal-card[aria-checked="true"],
+    .preset-btn[aria-checked="true"] {
+      background: Highlight;
+      color: HighlightText;
+    }
+
+    .preset-bar::before {
+      display: none;
     }
   }
 }

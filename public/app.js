@@ -63,6 +63,694 @@
   let bloatSearchQuery = '';
   let showInstalledOnly = true;
 
+  let activeHomeGoal = null;
+  const presetIntent = {
+    performance: null,
+    tweaks: null,
+    bloat: null
+  };
+  const counterState = new WeakMap();
+
+  /* ==========================================================================
+     Beginner Plain-English Catalog (all scan.ps1 IDs)
+     ========================================================================== */
+  const BEGINNER_CATALOG = {
+    // Performance (18)
+    'perf-hags': {
+      title: 'Let your GPU manage its own memory (Hardware GPU Scheduling)',
+      subtitle: 'Reduces stutter in modern games · Safe for all PCs',
+      why: 'Lets your graphics card schedule its own video memory instead of waiting on the CPU. Helps smooth out modern DirectX 12 games and unlocks DLSS Frame Generation on RTX cards.',
+      tier: 'Recommended',
+      keywords: ['fps', 'stutter', 'gpu', 'graphics', 'hags', 'smooth', 'dlss', 'vram', 'lag']
+    },
+    'perf-mpo': {
+      title: 'Fix screen flicker & alt-tab black screens (Disable MPO)',
+      subtitle: 'Troubleshooting fix only · May add tiny latency in borderless games',
+      why: 'Multi-Plane Overlay helps borderless games stay responsive, so keep this off unless you see flickering browsers, driver crashes, or slow alt-tabbing.',
+      tier: 'Heads up',
+      headsUp: true,
+      keywords: ['flicker', 'black screen', 'alt tab', 'mpo', 'dwm', 'stutter', 'gpu', 'troubleshoot']
+    },
+    'perf-gpu-prio': {
+      title: 'Prioritize games for smoother frame rates',
+      subtitle: 'Gives active games higher CPU and GPU priority · Safe for all PCs',
+      why: 'Tells Windows to give games top scheduling priority over background tasks, which helps prevent random frame drops during intense moments.',
+      tier: 'Recommended',
+      keywords: ['fps', 'gaming', 'priority', 'mmcss', 'frame drops', '1% lows', 'stutter', 'lag']
+    },
+    'perf-transparency': {
+      title: 'Turn off taskbar & window blur effects',
+      subtitle: 'Frees a little GPU & video memory · Windows look becomes solid',
+      why: 'Stops Windows from constantly drawing frosted glass blur behind menus and windows. Great on older GPUs or laptops; skip if you love the translucent look.',
+      tier: 'Recommended',
+      keywords: ['blur', 'acrylic', 'mica', 'transparency', 'dwm', 'vram', 'gpu', 'fps', 'visuals']
+    },
+    'perf-fso': {
+      title: 'Turn off Windows Fullscreen Optimizations',
+      subtitle: 'Older DX9/DX11 games only · Modern games run better with it on',
+      why: 'Windows 11 uses Fullscreen Optimizations for fast alt-tabbing and variable refresh rate (G-Sync/FreeSync). Only flip this on if an older game stutters in fullscreen.',
+      tier: 'Heads up',
+      headsUp: true,
+      keywords: ['fullscreen', 'fso', 'dx9', 'dx11', 'old games', 'gsync', 'vrr', 'stutter', 'fps']
+    },
+    'perf-svchost': {
+      title: 'Combine background Windows services to save RAM',
+      subtitle: 'Merges dozens of tiny helper processes · Safe for PCs with 8 GB+ RAM',
+      why: 'By default Windows splits background services into 80+ separate processes. Merging them cuts wasted idle memory without removing any features.',
+      tier: 'Recommended',
+      keywords: ['ram', 'memory', 'svchost', 'background', 'processes', 'idle', 'slow']
+    },
+    'perf-ndu': {
+      title: 'Stop the Windows network usage memory leak (Ndu)',
+      subtitle: 'Prevents RAM slowly filling up over long sessions · Safe for all PCs',
+      why: 'Disables an old network-data tracking driver known to slowly leak kernel memory when your PC stays on for days. Your internet keeps working normally.',
+      tier: 'Recommended',
+      keywords: ['ram', 'memory leak', 'ndu', 'pool', 'slow', 'uptime', 'network']
+    },
+    'perf-sysmain': {
+      title: 'Stop Windows preloading unused apps into RAM (SysMain)',
+      subtitle: 'Frees RAM & cuts SSD background reads · Keep on for mechanical HDDs',
+      why: 'SysMain guesses what apps you might open and keeps them in memory. On fast SSDs it just eats RAM and writes to disk; on older spinning hard drives it actually helps.',
+      tier: 'Recommended',
+      keywords: ['ram', 'ssd', 'sysmain', 'superfetch', 'disk', '100%', 'background', 'memory']
+    },
+    'perf-startup-edge': {
+      title: 'Stop Edge & Chrome from preloading at startup',
+      subtitle: 'Frees ~350–500 MB of boot RAM · Browsers still open normally',
+      why: 'Removes hidden auto-launch entries that silently start browsers in the background every time you sign in. Clicking the browser icon still works just as fast.',
+      tier: 'Recommended',
+      keywords: ['ram', 'boot', 'startup', 'edge', 'chrome', 'brave', 'slow startup', 'background']
+    },
+    'perf-startup-bloat': {
+      title: 'Remove unnecessary background tray updaters at startup',
+      subtitle: 'Faster login & less background clutter · Apps still work when opened',
+      why: 'Stops detected third-party tray helpers from running automatically at Windows login. You can still launch those apps normally whenever you need them.',
+      tier: 'Recommended',
+      keywords: ['boot', 'startup', 'tray', 'slow', 'ram', 'background', 'login']
+    },
+    'perf-wsearch': {
+      title: 'Pause background file search indexing (WSearch)',
+      subtitle: 'Stops constant disk activity & saves ~120 MB RAM · File search gets slower',
+      why: 'Turns off background content indexing. Searching by filename still works, though finding text inside lots of documents or emails will be noticeably slower.',
+      tier: 'Advanced',
+      keywords: ['search', 'indexer', 'wsearch', 'disk', '100%', 'ram', 'ssd', 'cpu']
+    },
+    'perf-powerplan': {
+      title: 'Tune Windows power plan for faster CPU response',
+      subtitle: 'Ultimate Performance on desktops · Battery-safe AC tweak on laptops',
+      why: 'Keeps your processor ready to boost instantly instead of sleeping aggressively. On laptops WinPurge automatically keeps Balanced mode on battery so you do not drain it.',
+      tier: 'Recommended',
+      keywords: ['cpu', 'power', 'ultimate', 'fps', 'boost', 'lag', 'battery', 'laptop', 'speed']
+    },
+    'perf-throttling': {
+      title: 'Remove Windows background network & CPU throttling',
+      subtitle: 'Lower ping spikes & smoother gaming · Safe for voice chat and audio',
+      why: 'Lowers the CPU slice Windows reserves for background tasks from 20% to 10% and turns off multimedia network throttling so online games stay responsive.',
+      tier: 'Recommended',
+      keywords: ['ping', 'lag', 'network', 'cpu', 'throttling', 'fps', 'gaming', 'latency', 'online']
+    },
+    'perf-win32prio': {
+      title: 'Give your active window extra CPU responsiveness',
+      subtitle: 'Snappier foreground apps & tighter frame pacing · Safe for all PCs',
+      why: 'Adjusts how Windows divides CPU time so the game or app currently in front gets faster bursts of attention over apps sitting behind it.',
+      tier: 'Recommended',
+      keywords: ['cpu', 'fps', 'frametime', 'lag', 'stutter', 'responsive', 'gaming', 'latency']
+    },
+    'perf-timer': {
+      title: 'Enable high-precision Windows game timer',
+      subtitle: 'Steadier frame times in games · Slightly higher idle power draw on laptops',
+      why: 'Lets Windows honor 0.5 ms precision timer requests across all threads so frame pacing stays smoother in fast-paced games. Desktop PCs benefit most.',
+      tier: 'Recommended',
+      keywords: ['timer', 'fps', 'latency', 'stutter', 'frametime', 'gaming', 'battery', 'input lag']
+    },
+    'perf-ntfs': {
+      title: 'Reduce unnecessary drive timestamp writes (NTFS)',
+      subtitle: 'Less background SSD wear & slightly faster file access · Safe for all PCs',
+      why: 'Stops Windows from updating a "last accessed" timestamp every time a file is read and turns off old 1990s MS-DOS short filenames.',
+      tier: 'Recommended',
+      keywords: ['ssd', 'disk', 'storage', 'ntfs', 'speed', 'wear', 'fast', 'space']
+    },
+    'perf-network-nagle': {
+      title: 'Send online game packets immediately (Disable Nagle)',
+      subtitle: 'Reduces ping spikes on wired Ethernet · Skipped automatically on Wi-Fi',
+      why: 'Normally Windows waits briefly to bundle tiny network packets together. Turning that delay off helps wired online games feel snappier without hurting downloads.',
+      tier: 'Recommended',
+      keywords: ['ping', 'lag', 'network', 'nagle', 'ethernet', 'tcp', 'latency', 'gaming', 'online']
+    },
+    'perf-mouse-raw': {
+      title: 'Turn off mouse acceleration (1:1 Raw Aim)',
+      subtitle: 'Predictable aim for FPS games · Changes how fast your cursor feels',
+      why: 'Disables "Enhance pointer precision" so moving your mouse the same distance always moves the cursor the same amount. Great for muscle memory, though it feels different at first.',
+      tier: 'Heads up',
+      headsUp: true,
+      keywords: ['mouse', 'aim', 'fps', 'acceleration', 'cursor', 'pointer', 'raw', 'gaming', 'sensitivity']
+    },
+
+    // Privacy (12)
+    'tweak-copilot': {
+      title: 'Turn off Windows Copilot & hide taskbar AI button',
+      subtitle: 'Removes Copilot sidebar & background AI prompts · Safe for all PCs',
+      why: 'Hides the Copilot AI button and disables its policy hooks across Windows. You can still use AI websites in your browser whenever you want.',
+      tier: 'Recommended',
+      keywords: ['ai', 'copilot', 'taskbar', 'privacy', 'sidebar', 'clutter', 'ram']
+    },
+    'tweak-recall': {
+      title: 'Stop Windows from recording AI screen snapshots (Recall)',
+      subtitle: 'Blocks automatic desktop screenshot history · Best for privacy',
+      why: 'Prevents Windows 11 from saving periodic AI screenshots of what is on your screen. Keeps your passwords, chats, and work strictly off the snapshot timeline.',
+      tier: 'Recommended',
+      keywords: ['ai', 'recall', 'screenshots', 'snapshots', 'privacy', 'spying', 'tracking']
+    },
+    'tweak-telemetry': {
+      title: 'Turn off Windows diagnostic tracking & telemetry',
+      subtitle: 'Stops background usage reports to Microsoft · Safe for all PCs',
+      why: 'Sets diagnostic data collection to its lowest allowed level and stops the DiagTrack background service from phoning home while you use your PC.',
+      tier: 'Recommended',
+      keywords: ['privacy', 'telemetry', 'tracking', 'spying', 'diagtrack', 'data', 'cpu', 'network']
+    },
+    'tweak-bing-start': {
+      title: 'Make Start menu search fast & local (No Bing web results)',
+      subtitle: 'Stops web search clutter & typing lag in Start · Safe for all PCs',
+      why: 'Keeps Start menu searches strictly on your PC so pressing the Windows key finds your apps and files instantly instead of sending every keystroke to Bing.',
+      tier: 'Recommended',
+      keywords: ['bing', 'search', 'start menu', 'ads', 'privacy', 'lag', 'slow', 'web']
+    },
+    'tweak-consumer-ads': {
+      title: 'Block Start menu ads & silent promo app installs',
+      subtitle: 'Stops Candy Crush/TikTok-style auto-installs & tips · Safe for all PCs',
+      why: 'Prevents Windows from quietly installing sponsored games, showing lock-screen promotions, or adding "Suggested" ads inside the Start menu.',
+      tier: 'Recommended',
+      keywords: ['ads', 'promo', 'candy crush', 'start menu', 'lock screen', 'tips', 'bloat', 'privacy']
+    },
+    'tweak-widgets': {
+      title: 'Turn off taskbar Widgets & MSN news feed',
+      subtitle: 'Stops clickbait news & saves ~180 MB RAM · Removes taskbar weather icon',
+      why: 'Disables the taskbar Widgets panel that runs hidden WebView2 browser processes in the background just to show MSN headlines and ads.',
+      tier: 'Advanced',
+      keywords: ['widgets', 'news', 'msn', 'ads', 'ram', 'taskbar', 'weather', 'background']
+    },
+    'tweak-ad-id': {
+      title: 'Turn off your Windows Advertising ID',
+      subtitle: 'Stops apps tracking you for targeted ads · Safe for all PCs',
+      why: 'Disables the unique tracking code Windows gives apps so they cannot build a profile of what you use across programs.',
+      tier: 'Recommended',
+      keywords: ['ads', 'tracking', 'privacy', 'advertising id', 'targeted']
+    },
+    'tweak-bg-apps': {
+      title: 'Stop Microsoft Store apps running in the background',
+      subtitle: 'Saves RAM & battery from idle background apps · Open apps still work',
+      why: 'Prevents unused UWP/Store apps from waking up silently to sync or refresh data. Note: alarms or store app notifications may pause when closed.',
+      tier: 'Recommended',
+      keywords: ['ram', 'battery', 'background', 'store', 'apps', 'cpu', 'slow']
+    },
+    'tweak-gamedvr': {
+      title: 'Turn off background GameDVR clip recording',
+      subtitle: 'Reduces game stutter & GPU overhead · Skip if you record clips with Win+G',
+      why: 'Turns off Windows always-on background screen recording buffer. Great for smooth FPS, unless you actively rely on Xbox Game Bar "Record what happened" clips.',
+      tier: 'Heads up',
+      headsUp: true,
+      keywords: ['gamedvr', 'recording', 'clips', 'xbox', 'fps', 'stutter', 'gpu', 'win+g', 'gaming']
+    },
+    'tweak-classic-menu': {
+      title: 'Restore the classic full right-click menu',
+      subtitle: 'Skips "Show more options" for faster right-clicks · Safe to undo',
+      why: 'Brings back the instant full Windows 10 right-click menu so Cut, Copy, Paste, and app actions appear immediately without an extra click.',
+      tier: 'Advanced',
+      keywords: ['right click', 'context menu', 'explorer', 'classic', 'slow', 'ui', 'show more options']
+    },
+    'tweak-file-ext': {
+      title: 'Always show file extensions (.exe, .pdf, .jpg)',
+      subtitle: 'Helps spot fake/unsafe files easily · Safe for all PCs',
+      why: 'Shows the real ending of every filename so a disguised program like "invoice.pdf.exe" can never trick you by looking like a document.',
+      tier: 'Recommended',
+      keywords: ['file', 'extension', 'explorer', 'security', 'safety', 'exe', 'pdf']
+    },
+    'tweak-hibernation': {
+      title: 'Turn off Hibernation to reclaim disk space',
+      subtitle: 'Frees several GB of hiberfil.sys · Skip on laptops if you rely on Hibernate',
+      why: 'Deletes the hidden hiberfil.sys file that reserves gigabytes on your OS drive. Fast Startup also turns off, though SSD boots stay very fast.',
+      tier: 'Advanced',
+      keywords: ['space', 'disk', 'storage', 'hibernation', 'hiberfil', 'gb', 'laptop', 'battery']
+    },
+
+    // Microsoft Edge (6)
+    'edge-browser': {
+      title: 'Uninstall Microsoft Edge browser',
+      subtitle: 'Removes the main Edge browser & taskbar pins · Your other browsers stay safe',
+      why: 'Removes the Edge browser application and shortcuts. Make sure you already have Chrome, Firefox, or Brave installed before removing it.',
+      tier: 'Recommended',
+      keywords: ['edge', 'browser', 'uninstall', 'space', 'bloat', 'microsoft']
+    },
+    'edge-core': {
+      title: 'Delete leftover EdgeCore duplicate engine files',
+      subtitle: 'Frees duplicate Chromium files normal uninstallers leave behind',
+      why: 'Cleans up the hidden EdgeCore folder in Program Files (x86) that often sits there wasting hundreds of MB even after Edge is uninstalled.',
+      tier: 'Recommended',
+      keywords: ['edge', 'edgecore', 'space', 'disk', 'storage', 'leftover', 'mb', 'gb']
+    },
+    'edge-update': {
+      title: 'Stop Edge auto-update services & scheduled tasks',
+      subtitle: 'Stops background updater daemons from quietly returning Edge',
+      why: 'Disables the 3 Edge updater services and scheduled tasks so they stop checking in the background and reinstalling the browser.',
+      tier: 'Recommended',
+      keywords: ['edge', 'update', 'service', 'ram', 'background', 'startup']
+    },
+    'edge-userdata': {
+      title: 'Clean Edge profile cache & shopping telemetry data',
+      subtitle: 'Removes cached MSN/Shopping files · Deletes saved Edge browsing data',
+      why: 'Purges local Edge cache folders, preloaded MSN cards, and crash reports. Skip if you have bookmarks or passwords stored only in Edge.',
+      tier: 'Recommended',
+      keywords: ['edge', 'cache', 'space', 'userdata', 'shopping', 'bing', 'msn', 'privacy']
+    },
+    'edge-lock': {
+      title: 'Block Windows Update from reinstalling Edge',
+      subtitle: 'Adds safe registry policy locks · Reversible anytime',
+      why: 'Tells Windows Update not to silently push Microsoft Edge back onto your PC during future monthly updates.',
+      tier: 'Recommended',
+      keywords: ['edge', 'lock', 'reinstall', 'windows update', 'block', 'policy']
+    },
+    'edge-webview2': {
+      title: 'Remove Edge WebView2 shared runtime',
+      subtitle: 'Keep unchecked if apps on your PC need embedded web login views',
+      why: 'WebView2 frees ~1.7 GB, but several desktop apps (Xbox app, Discord login helpers, Widgets, Office add-ins) depend on it to show built-in web screens.',
+      tier: 'Heads up',
+      headsUp: true,
+      keywords: ['edge', 'webview2', 'space', 'warning', 'login', 'xbox', 'widgets', 'risky']
+    },
+
+    // Storage Caches (10)
+    'space-d3dscache': {
+      title: 'DirectX game shader cache',
+      subtitle: 'Safe to clear · Active games automatically rebuild needed shaders',
+      why: 'Clears old compiled graphics shaders left behind by games you may no longer play. Your games will quietly rebuild only the ones they still use.',
+      tier: 'Recommended',
+      keywords: ['space', 'disk', 'storage', 'shader', 'directx', 'games', 'cache', 'clean']
+    },
+    'space-nvidia': {
+      title: 'GPU driver & shader cache',
+      subtitle: 'Clears leftover GPU installer packs & stale shaders · Safe to clear',
+      why: 'Removes accumulated NVIDIA, AMD, or Intel shader caches and downloaded driver installers that sit idle after updates.',
+      tier: 'Recommended',
+      keywords: ['space', 'disk', 'storage', 'gpu', 'nvidia', 'amd', 'intel', 'shader', 'cache']
+    },
+    'space-recyclebin': {
+      title: 'Empty the Recycle Bin',
+      subtitle: 'Permanently removes files you already deleted',
+      why: 'Frees up space taken by files sitting in C:\\$Recycle.Bin. Double-check you do not need to restore anything from the Recycle Bin first.',
+      tier: 'Recommended',
+      keywords: ['space', 'disk', 'storage', 'recycle bin', 'trash', 'deleted', 'clean']
+    },
+    'space-winupdate': {
+      title: 'Leftover Windows Update downloads',
+      subtitle: 'Clears old update installers · Requires Administrator',
+      why: 'Deletes downloaded update packages sitting inside SoftwareDistribution\\Download after updates have already finished installing.',
+      tier: 'Recommended',
+      keywords: ['space', 'disk', 'storage', 'windows update', 'cache', 'admin', 'gb']
+    },
+    'space-devcaches': {
+      title: 'Developer & installer caches (npm, pip, NuGet, Squirrel)',
+      subtitle: 'Clears downloaded package archives · Safe to clear',
+      why: 'Deletes cached installer tarballs and Python/Node package downloads. Future installs simply re-download whatever they actually need.',
+      tier: 'Recommended',
+      keywords: ['space', 'disk', 'storage', 'npm', 'pip', 'nuget', 'dev', 'cache']
+    },
+    'space-temp': {
+      title: 'Temporary system & app files',
+      subtitle: 'Deletes stale temp folders · Personal files are untouched',
+      why: 'Cleans out forgotten temporary unpack folders in %TEMP% and C:\\Windows\\Temp while skipping any files currently in use.',
+      tier: 'Recommended',
+      keywords: ['space', 'disk', 'storage', 'temp', 'junk', 'clean', 'cache']
+    },
+    'space-logs': {
+      title: 'Old Windows setup & servicing logs',
+      subtitle: 'Clears CBS/Panther text logs · Requires Administrator',
+      why: 'Removes old Windows upgrade and servicing log files that are only useful for troubleshooting past install errors.',
+      tier: 'Recommended',
+      keywords: ['space', 'disk', 'storage', 'logs', 'cbs', 'panther', 'admin']
+    },
+    'space-dumps': {
+      title: 'Crash dumps & error reports',
+      subtitle: 'Removes old app crash snapshots · Safe to clear',
+      why: 'Deletes queued Windows Error Reporting files and memory dump files left over from past app crashes.',
+      tier: 'Recommended',
+      keywords: ['space', 'disk', 'storage', 'crash', 'dumps', 'wer', 'error', 'minidump']
+    },
+    'space-thumbs': {
+      title: 'File Explorer thumbnail cache',
+      subtitle: 'Rebuilds automatically as you browse folders · Safe to clear',
+      why: 'Clears bloated preview thumbnail databases. Windows smoothly recreates fresh thumbnails for the folders you actually open.',
+      tier: 'Recommended',
+      keywords: ['space', 'disk', 'storage', 'thumbnails', 'explorer', 'cache', 'images']
+    },
+    'space-prefetch': {
+      title: 'Windows Prefetch & update sharing cache',
+      subtitle: 'Clears old launch traces & peer-to-peer update cache · Needs Admin',
+      why: 'Removes stale prefetch traces and Delivery Optimization update chunks saved for sharing updates on your network.',
+      tier: 'Recommended',
+      keywords: ['space', 'disk', 'storage', 'prefetch', 'delivery optimization', 'admin', 'cache']
+    },
+
+    // Preinstalled Apps (25)
+    'onedrive-win32': {
+      title: 'Microsoft OneDrive',
+      subtitle: 'Removes cloud sync app & sidebar pin · Keep if you use OneDrive backup',
+      why: 'Uninstalls the OneDrive client and frees ~660 MB of binaries. Skip this if your Desktop or Documents automatically sync to OneDrive.',
+      tier: 'Recommended',
+      keywords: ['onedrive', 'cloud', 'sync', 'space', 'ram', 'bloat', 'backup']
+    },
+    'outlook-new': {
+      title: 'New Outlook for Windows',
+      subtitle: 'Removes the ad-supported web-wrapper email app',
+      why: 'Uninstalls Microsoft\'s newer WebView2 Outlook app that displays inbox ads. Webmail or classic Outlook stay unaffected.',
+      tier: 'Recommended',
+      keywords: ['outlook', 'mail', 'email', 'ads', 'bloat', 'microsoft']
+    },
+    'mail-calendar': {
+      title: 'Legacy Windows Mail & Calendar',
+      subtitle: 'Removes the retired built-in Mail & Calendar apps',
+      why: 'Clears out the older Mail and Calendar packages that Microsoft deprecated in favor of webmail.',
+      tier: 'Recommended',
+      keywords: ['mail', 'calendar', 'email', 'bloat', 'legacy']
+    },
+    'get-help': {
+      title: 'Microsoft Get Help',
+      subtitle: 'Removes the built-in support chatbot window',
+      why: 'Removes the Get Help helper app that mostly links out to Bing support articles.',
+      tier: 'Recommended',
+      keywords: ['help', 'support', 'chatbot', 'bing', 'bloat']
+    },
+    'people-app': {
+      title: 'Microsoft People',
+      subtitle: 'Removes the legacy contacts app',
+      why: 'Removes the old Windows contacts integration that most users never open.',
+      tier: 'Recommended',
+      keywords: ['people', 'contacts', 'bloat', 'legacy']
+    },
+    'your-phone': {
+      title: 'Phone Link',
+      subtitle: 'Stops background phone sync · Keep if you text from your PC',
+      why: 'Uninstalls Phone Link and stops its always-on background service. Skip if you pair your Android or iPhone to Windows.',
+      tier: 'Recommended',
+      keywords: ['phone', 'link', 'android', 'iphone', 'ram', 'background', 'bloat']
+    },
+    'cross-device': {
+      title: 'Cross-Device Experience Host',
+      subtitle: 'Removes companion mobile continuity background service',
+      why: 'Companion package used for phone popups and sharing prompts. Safe to remove if you do not link mobile devices to Windows.',
+      tier: 'Recommended',
+      keywords: ['phone', 'cross device', 'mobile', 'background', 'bloat']
+    },
+    'copilot-app': {
+      title: 'Microsoft Copilot app',
+      subtitle: 'Removes the standalone Copilot AI app from Start & taskbar',
+      why: 'Uninstalls the preinstalled Copilot AI web wrapper. You can still use Copilot or other AI tools in your browser anytime.',
+      tier: 'Recommended',
+      keywords: ['ai', 'copilot', 'assistant', 'bloat', 'taskbar', 'privacy']
+    },
+    'core-ai': {
+      title: 'Windows 11 CoreAI & Recall components',
+      subtitle: 'Removes built-in system AI & Recall background packages',
+      why: 'Removes Windows 11 24H2 CoreAI workload components associated with Recall and local AI features.',
+      tier: 'Recommended',
+      keywords: ['ai', 'coreai', 'recall', 'privacy', 'bloat', '24h2']
+    },
+    'widgets-web': {
+      title: 'Windows Widgets & MSN News feed',
+      subtitle: 'Removes the taskbar news/weather feed that uses background RAM',
+      why: 'Removes the WebExperience package powering the MSN news feed and taskbar Widgets board.',
+      tier: 'Recommended',
+      keywords: ['widgets', 'news', 'msn', 'ads', 'ram', 'weather', 'bloat']
+    },
+    'clipchamp': {
+      title: 'Clipchamp video editor',
+      subtitle: 'Removes the preinstalled freemium cloud video editor',
+      why: 'Clears out Microsoft\'s bundled video editor. Reinstall from the Store anytime if you ever want it.',
+      tier: 'Recommended',
+      keywords: ['clipchamp', 'video', 'editor', 'bloat', 'space']
+    },
+    'bing-news': {
+      title: 'MSN News / Microsoft Start',
+      subtitle: 'Removes the preinstalled news feed app',
+      why: 'Removes the bundled MSN news app filled with clickbait headlines and ads.',
+      tier: 'Recommended',
+      keywords: ['news', 'msn', 'bing', 'ads', 'bloat', 'start']
+    },
+    'bing-weather': {
+      title: 'MSN Weather',
+      subtitle: 'Removes the ad-supported preinstalled weather app',
+      why: 'Clears out Microsoft\'s bundled weather app. Skip if you check forecasts inside it regularly.',
+      tier: 'Recommended',
+      keywords: ['weather', 'msn', 'bing', 'ads', 'bloat']
+    },
+    'office-hub': {
+      title: 'Microsoft 365 (Office) promo hub',
+      subtitle: 'Removes the subscription nag portal · Does not remove Word/Excel',
+      why: 'Only removes the Microsoft 365 launcher/promo app. Installed desktop Word, Excel, and PowerPoint stay completely intact.',
+      tier: 'Recommended',
+      keywords: ['office', '365', 'ads', 'nag', 'promo', 'bloat']
+    },
+    'solitaire': {
+      title: 'Microsoft Solitaire Collection',
+      subtitle: 'Removes the preinstalled ad-supported card game',
+      why: 'Uninstalls the bundled Solitaire game with ads and subscription prompts.',
+      tier: 'Recommended',
+      keywords: ['solitaire', 'game', 'ads', 'bloat']
+    },
+    'feedback-hub': {
+      title: 'Windows Feedback Hub',
+      subtitle: 'Removes Microsoft\'s diagnostic feedback reporter app',
+      why: 'Uninstalls the Feedback Hub app used to submit logs and bug reports to Microsoft.',
+      tier: 'Recommended',
+      keywords: ['feedback', 'telemetry', 'privacy', 'bloat']
+    },
+    'maps-app': {
+      title: 'Windows Maps',
+      subtitle: 'Removes the deprecated built-in Bing Maps app',
+      why: 'Removes the retired Windows Maps client. Most users rely on web maps instead.',
+      tier: 'Recommended',
+      keywords: ['maps', 'bing', 'bloat', 'legacy']
+    },
+    'teams-personal': {
+      title: 'Microsoft Teams (personal chat)',
+      subtitle: 'Removes consumer Teams that auto-starts at login',
+      why: 'Removes the personal Teams chat app bundled with Windows. Work/School Teams installed separately is untouched.',
+      tier: 'Recommended',
+      keywords: ['teams', 'chat', 'startup', 'ram', 'bloat']
+    },
+    'zune-music': {
+      title: 'Windows Media Player',
+      subtitle: 'Optional · Keep if you use it to play local music or videos',
+      why: 'Removes the built-in Windows Media Player app. Safe to skip if you do not have another player like VLC.',
+      tier: 'Advanced',
+      keywords: ['media', 'player', 'music', 'video', 'zune', 'optional']
+    },
+    'xbox-gaming-overlay': {
+      title: 'Xbox Game Bar (Win+G overlay)',
+      subtitle: 'Keep if you use PC Game Pass, Xbox party chat, or clips',
+      why: 'Controls the Win+G gaming overlay and capture bar. Skip if you play Xbox or Game Pass games on PC.',
+      tier: 'Heads up',
+      headsUp: true,
+      keywords: ['xbox', 'game bar', 'win+g', 'gaming', 'game pass', 'overlay']
+    },
+    'xbox-game-overlay': {
+      title: 'Xbox Game Overlay helper',
+      subtitle: 'Keep if you play Microsoft Store or Xbox games',
+      why: 'Helper service used by Xbox UWP titles and overlays. Leave unchecked if you use Game Pass.',
+      tier: 'Heads up',
+      headsUp: true,
+      keywords: ['xbox', 'overlay', 'gaming', 'game pass']
+    },
+    'xbox-tcui': {
+      title: 'Xbox Live in-game experience (TCUI)',
+      subtitle: 'Keep if you play Microsoft Store or Game Pass titles',
+      why: 'Provides Xbox Live popups and friend invites inside PC games from the Microsoft Store.',
+      tier: 'Heads up',
+      headsUp: true,
+      keywords: ['xbox', 'live', 'gaming', 'game pass', 'tcui']
+    },
+    'xbox-identity': {
+      title: 'Xbox Identity Provider (sign-in)',
+      subtitle: 'Do not remove if you play any Xbox or Game Pass games',
+      why: 'Handles Xbox Live sign-in for Game Pass, Forza, Halo, Minecraft, and Store games. Removing it can block games from signing in.',
+      tier: 'Heads up',
+      headsUp: true,
+      keywords: ['xbox', 'login', 'sign in', 'minecraft', 'game pass', 'gaming']
+    },
+    'xbox-speech': {
+      title: 'Xbox speech-to-text overlay',
+      subtitle: 'Keep if you use voice transcription in Xbox party chat',
+      why: 'Accessibility speech-to-text helper for Xbox party chat overlays.',
+      tier: 'Heads up',
+      headsUp: true,
+      keywords: ['xbox', 'speech', 'voice', 'gaming', 'game pass']
+    },
+    'win-camera': {
+      title: 'Windows Camera',
+      subtitle: 'Optional · Keep if you use your laptop webcam app',
+      why: 'Built-in Windows webcam viewer. Skip if you ever take quick photos or test your webcam.',
+      tier: 'Advanced',
+      keywords: ['camera', 'webcam', 'optional', 'photo']
+    }
+  };
+
+  const PERF_PRESET_SAFE = [
+    'perf-hags',
+    'perf-gpu-prio',
+    'perf-svchost',
+    'perf-ndu',
+    'perf-startup-edge',
+    'perf-startup-bloat',
+    'perf-ntfs'
+  ];
+  const PERF_PRESET_GAMING_EXTRA = [
+    'perf-transparency',
+    'perf-throttling',
+    'perf-win32prio',
+    'perf-timer',
+    'perf-network-nagle',
+    'perf-mouse-raw'
+  ];
+  const PERF_PRESET_ADVANCED_EXTRA = [
+    'perf-wsearch',
+    'perf-mpo',
+    'perf-fso'
+  ];
+
+  const PRIVACY_PRESET_BASIC = [
+    'tweak-consumer-ads',
+    'tweak-ad-id',
+    'tweak-bing-start',
+    'tweak-file-ext'
+  ];
+  const PRIVACY_PRESET_RECOMMENDED = [
+    'tweak-consumer-ads',
+    'tweak-ad-id',
+    'tweak-bing-start',
+    'tweak-telemetry',
+    'tweak-recall',
+    'tweak-copilot',
+    'tweak-bg-apps',
+    'tweak-file-ext'
+  ];
+  const PRIVACY_PRESET_ADVANCED_EXTRA = [
+    'tweak-widgets',
+    'tweak-gamedvr',
+    'tweak-classic-menu',
+    'tweak-hibernation'
+  ];
+
+  const PRIVACY_GOAL_APPS = [
+    'copilot-app',
+    'core-ai',
+    'widgets-web',
+    'bing-news',
+    'bing-weather'
+  ];
+
+  const RAM_SAVING_ESTIMATES_MB = {
+    'perf-startup-edge': 350,
+    'perf-sysmain': 220,
+    'perf-wsearch': 120,
+    'tweak-widgets': 180,
+    'tweak-bg-apps': 160,
+    'tweak-copilot': 90,
+    'edge-update': 60,
+    'your-phone': 60,
+    'teams-personal': 180,
+    'onedrive-win32': 110
+  };
+
+  function getBeginnerMeta(item, groupKey = '') {
+    const id = String(item?.id || '');
+    const entry = BEGINNER_CATALOG[id] || null;
+    const isLaptop = scanData?.hardware?.formFactor === 'Laptop';
+    const isHdd = scanData?.hardware?.storage?.osMediaType === 'HDD';
+    const isWifi = scanData?.hardware?.network?.connectionType && scanData.hardware.network.connectionType !== 'Ethernet';
+
+    const title = entry?.title || item?.name || id;
+    let subtitle = entry?.subtitle || shortenDescription(item?.description || '');
+    const why = entry?.why || String(item?.reason || item?.description || '').trim();
+    const keywords = Array.isArray(entry?.keywords) ? entry.keywords : [];
+
+    let isHeadsUp = Boolean(entry?.headsUp);
+    if (id === 'tweak-hibernation' && isLaptop) {
+      isHeadsUp = true;
+      subtitle = 'Frees disk space · Skip on laptops if you use Hibernate with unsaved work';
+    } else if (id === 'perf-sysmain' && isHdd) {
+      isHeadsUp = true;
+      subtitle = 'HDD detected · Keeping SysMain on is safer for spinning hard drives';
+    } else if (id === 'perf-network-nagle' && isWifi) {
+      subtitle = 'Ethernet tweak · Minimal effect on Wi-Fi connections';
+    } else if (groupKey === 'performance' && !item?.recommended && !isHeadsUp && entry?.tier === 'Recommended') {
+      subtitle = entry.subtitle;
+    }
+
+    const done = (groupKey === 'bloat' || groupKey === 'edge')
+      ? !item?.installed
+      : Boolean(item?.applied);
+
+    let statusLabel = '';
+    let statusKind = 'neutral'; // 'done' | 'warn' | 'advanced' | 'neutral'
+    if (done) {
+      statusLabel = (groupKey === 'bloat' || groupKey === 'edge') ? 'Removed' : 'Applied';
+      statusKind = 'done';
+    } else if (isHeadsUp) {
+      statusLabel = 'Heads up';
+      statusKind = 'warn';
+    } else if (groupKey === 'space') {
+      statusLabel = item?.requiresAdmin ? 'Needs admin' : 'Recommended';
+      statusKind = item?.requiresAdmin ? 'warn' : 'neutral';
+    } else if (item?.recommended || entry?.tier === 'Recommended') {
+      statusLabel = 'Recommended';
+      statusKind = 'neutral';
+    } else {
+      statusLabel = 'Advanced';
+      statusKind = 'advanced';
+    }
+
+    return { title, subtitle, why, statusLabel, statusKind, isHeadsUp, done, keywords };
+  }
+
+  function animateCounter(el, targetValue, { format = (v) => String(Math.round(v)), duration = 260 } = {}) {
+    if (!el) return;
+    const target = Number(targetValue);
+    if (!Number.isFinite(target)) {
+      el.textContent = format(0);
+      return;
+    }
+
+    const prev = counterState.get(el);
+    if (prev && prev.rafId) {
+      cancelAnimationFrame(prev.rafId);
+    }
+
+    if (respectReducedMotion() || !prev || prev.value === target) {
+      el.textContent = format(target);
+      counterState.set(el, { value: target, rafId: 0 });
+      return;
+    }
+
+    const startVal = prev.value;
+    const startTime = performance.now();
+    const state = { value: startVal, rafId: 0 };
+    counterState.set(el, state);
+
+    const step = (now) => {
+      const t = Math.min(1, (now - startTime) / duration);
+      const eased = 1 - Math.pow(1 - t, 3);
+      const current = startVal + (target - startVal) * eased;
+      state.value = current;
+      el.textContent = format(t >= 1 ? target : current);
+      if (t < 1) {
+        state.rafId = requestAnimationFrame(step);
+      } else {
+        state.value = target;
+        state.rafId = 0;
+      }
+    };
+    state.rafId = requestAnimationFrame(step);
+  }
+
   const hasNativeSwitch = 'switch' in HTMLInputElement.prototype;
   if (!hasNativeSwitch) {
     document.documentElement.classList.add('no-native-switch');
@@ -496,32 +1184,498 @@
     };
   }
 
-  function applyRecommendedDefaults() {
-    if (!scanData) return;
+  function getImpactPreview() {
+    const perfItems = scanData?.performance || [];
+    const tweakItems = scanData?.tweaks || [];
+    const edgeItems = scanData?.edge?.components || [];
+    const spaceItems = scanData?.space || [];
+    const bloatItems = scanData?.bloat || [];
 
-    selected.edge.clear();
-    selected.space.clear();
-    selected.bloat.clear();
+    const { totalCount, totalBytes } = getTotalSelectionStats();
+
+    // Exact scan.ps1 weights: Perf 45%, Privacy 30%, Edge 15%, Cache 10%
+    const recPerf = perfItems.filter((p) => p.recommended);
+    const curPerfApplied = recPerf.filter((p) => p.applied).length;
+    const projPerfApplied = recPerf.filter((p) => p.applied || selected.performance.has(p.id)).length;
+    const curPerfScore = recPerf.length > 0 ? (curPerfApplied / recPerf.length) * 45 : 45;
+    const projPerfScore = recPerf.length > 0 ? (projPerfApplied / recPerf.length) * 45 : 45;
+
+    const recTweaks = tweakItems.filter((t) => t.recommended);
+    const curTweakApplied = recTweaks.filter((t) => t.applied).length;
+    const projTweakApplied = recTweaks.filter((t) => t.applied || selected.tweaks.has(t.id)).length;
+    const curTweakScore = recTweaks.length > 0 ? (curTweakApplied / recTweaks.length) * 30 : 30;
+    const projTweakScore = recTweaks.length > 0 ? (projTweakApplied / recTweaks.length) * 30 : 30;
+
+    const recEdge = edgeItems.filter((c) => c.recommended && c.installed);
+    const curEdgeRem = recEdge.length;
+    const projEdgeRem = recEdge.filter((c) => !selected.edge.has(c.id)).length;
+    const curEdgeScore = curEdgeRem === 0 ? 15 : Math.max(0, 15 - curEdgeRem * 3);
+    const projEdgeScore = projEdgeRem === 0 ? 15 : Math.max(0, 15 - projEdgeRem * 3);
+
+    const calcCacheScore = (bytes) => {
+      const gb = bytes / (1024 * 1024 * 1024);
+      if (gb <= 0.25) return 10;
+      if (gb >= 4.0) return 0;
+      return Math.max(0, 10 * (1 - gb / 4.0));
+    };
+    const totalCacheBytes = spaceItems.reduce((sum, s) => sum + (Number(s.size) || 0), 0);
+    const remCacheBytes = spaceItems.reduce((sum, s) => sum + (selected.space.has(s.id) ? 0 : (Number(s.size) || 0)), 0);
+    const curCacheScore = calcCacheScore(totalCacheBytes);
+    const projCacheScore = calcCacheScore(remCacheBytes);
+
+    const clampScore = (v) => Math.min(100, Math.max(0, Math.round(v)));
+    const currentScore = clampScore(curPerfScore + curTweakScore + curEdgeScore + curCacheScore);
+    const projectedScore = clampScore(projPerfScore + projTweakScore + projEdgeScore + projCacheScore);
+
+    // Conservative background RAM estimate from selected unapplied items
+    let estRamMB = 0;
+    const ramGB = Number(scanData?.hardware?.ram?.totalGB) || Math.round((Number(scanData?.system?.ramTotalMB) || 0) / 1024);
+    const perfMap = new Map(perfItems.map((p) => [p.id, p]));
+    const tweakMap = new Map(tweakItems.map((t) => [t.id, t]));
+    const bloatMap = new Map(bloatItems.map((b) => [b.id, b]));
+    const edgeMap = new Map(edgeItems.map((c) => [c.id, c]));
+
+    if (selected.performance.has('perf-svchost') && !perfMap.get('perf-svchost')?.applied) {
+      estRamMB += ramGB >= 16 ? 550 : (ramGB >= 8 ? 350 : 150);
+    }
+    if (selected.performance.has('perf-startup-bloat') && !perfMap.get('perf-startup-bloat')?.applied) {
+      const trayCount = Array.isArray(scanData?.hardware?.detectedTrayBloat) ? scanData.hardware.detectedTrayBloat.length : 0;
+      estRamMB += trayCount > 0 ? Math.min(400, trayCount * 80) : 120;
+    }
+    for (const [id, mb] of Object.entries(RAM_SAVING_ESTIMATES_MB)) {
+      if (id.startsWith('perf-') && selected.performance.has(id) && !perfMap.get(id)?.applied) estRamMB += mb;
+      else if (id.startsWith('tweak-') && selected.tweaks.has(id) && !tweakMap.get(id)?.applied) estRamMB += mb;
+      else if (id.startsWith('edge-') && selected.edge.has(id) && edgeMap.get(id)?.installed) estRamMB += mb;
+      else if (selected.bloat.has(id) && bloatMap.get(id)?.installed) estRamMB += mb;
+    }
+    if (
+      selected.bloat.has('widgets-web') &&
+      bloatMap.get('widgets-web')?.installed &&
+      !(selected.tweaks.has('tweak-widgets') && !tweakMap.get('tweak-widgets')?.applied)
+    ) {
+      estRamMB += 150;
+    }
+
+    return {
+      totalCount,
+      totalBytes,
+      estRamMB,
+      currentScore,
+      projectedScore
+    };
+  }
+
+  function updateImpactDisplays() {
+    if (!scanData) return;
+    const impact = getImpactPreview();
+    const scoreText = impact.projectedScore > impact.currentScore
+      ? `${impact.currentScore}% \u2192 ${impact.projectedScore}%`
+      : `${impact.currentScore}%`;
+
+    const homeSpace = document.getElementById('homeImpactSpace');
+    const homeRam = document.getElementById('homeImpactRam');
+    const homeScore = document.getElementById('homeImpactScore');
+    if (homeSpace) animateCounter(homeSpace, impact.totalBytes, { format: (v) => formatBytes(v) });
+    if (homeRam) animateCounter(homeRam, impact.estRamMB, { format: (v) => (v > 0 ? `~${formatMB(v)}` : '0 MB') });
+    if (homeScore) {
+      if (impact.projectedScore > impact.currentScore) {
+        animateCounter(homeScore, impact.projectedScore, {
+          format: (v) => `${impact.currentScore}% \u2192 ${Math.round(v)}%`
+        });
+      } else {
+        homeScore.textContent = scoreText;
+        counterState.set(homeScore, { value: impact.currentScore, rafId: 0 });
+      }
+    }
+
+    const revSpace = document.getElementById('revImpactSpace');
+    const revRam = document.getElementById('revImpactRam');
+    const revScore = document.getElementById('revImpactScore');
+    if (revSpace) revSpace.textContent = formatBytes(impact.totalBytes);
+    if (revRam) revRam.textContent = impact.estRamMB > 0 ? `~${formatMB(impact.estRamMB)}` : '0 MB';
+    if (revScore) revScore.textContent = scoreText;
+
+    const isDryRun = Boolean(document.getElementById('chkDryRun')?.checked);
+    const restoreOn = Boolean(document.getElementById('chkRestorePoint')?.checked);
+    const revSafety = document.getElementById('revImpactSafety');
+    const btnRestore = document.getElementById('btnQuickToggleRestore');
+    const btnDry = document.getElementById('btnQuickToggleDryRun');
+    if (revSafety) {
+      revSafety.textContent = isDryRun
+        ? 'Dry run (simulation)'
+        : (restoreOn ? 'Restore point on' : 'Restore point off');
+    }
+    if (btnRestore) btnRestore.textContent = restoreOn ? 'Skip restore point' : 'Turn restore point on';
+    if (btnDry) btnDry.textContent = isDryRun ? 'Exit dry run' : 'Dry run';
+  }
+
+  /* ==========================================================================
+     Auto-Selecting Preset Mode Engine & Home Goal Picker
+     ========================================================================== */
+  function getPresetTierIds(groupKey, tier) {
+    if (!scanData || tier === 'off') return [];
+
+    if (groupKey === 'performance') {
+      const items = scanData.performance || [];
+      const itemMap = new Map(items.map((p) => [p.id, p]));
+      const recIds = items.filter((p) => Boolean(p.recommended)).map((p) => p.id);
+      if (tier === 'safe') {
+        const ids = [...PERF_PRESET_SAFE];
+        if (itemMap.get('perf-sysmain')?.recommended) ids.push('perf-sysmain');
+        return ids.filter((id) => itemMap.has(id));
+      }
+      if (tier === 'recommended') return recIds;
+      if (tier === 'gaming') {
+        const set = new Set([...recIds, ...PERF_PRESET_GAMING_EXTRA]);
+        if (scanData.hardware?.storage?.osMediaType === 'HDD' && !itemMap.get('perf-sysmain')?.recommended) {
+          set.delete('perf-sysmain');
+        }
+        return Array.from(set).filter((id) => itemMap.has(id));
+      }
+      if (tier === 'advanced') {
+        const set = new Set([...recIds, ...PERF_PRESET_GAMING_EXTRA, ...PERF_PRESET_ADVANCED_EXTRA]);
+        if (scanData.hardware?.storage?.osMediaType === 'HDD' && !itemMap.get('perf-sysmain')?.recommended) {
+          set.delete('perf-sysmain');
+        }
+        return Array.from(set).filter((id) => itemMap.has(id));
+      }
+      return [];
+    }
+
+    if (groupKey === 'tweaks') {
+      const items = scanData.tweaks || [];
+      const itemMap = new Map(items.map((t) => [t.id, t]));
+      if (tier === 'basic') return PRIVACY_PRESET_BASIC.filter((id) => itemMap.has(id));
+      if (tier === 'recommended') return PRIVACY_PRESET_RECOMMENDED.filter((id) => itemMap.has(id));
+      if (tier === 'advanced') {
+        return Array.from(new Set([...PRIVACY_PRESET_RECOMMENDED, ...PRIVACY_PRESET_ADVANCED_EXTRA]))
+          .filter((id) => itemMap.has(id));
+      }
+      return [];
+    }
+
+    if (groupKey === 'bloat') {
+      const items = scanData.bloat || [];
+      if (tier === 'recommended') {
+        return items
+          .filter((b) => Boolean(b.recommended) && !b.id.startsWith('xbox-') && b.id !== 'win-camera')
+          .map((b) => b.id);
+      }
+      if (tier === 'advanced') {
+        return items.map((b) => b.id);
+      }
+      return [];
+    }
+
+    return [];
+  }
+
+  function getEligiblePresetIds(groupKey, tier) {
+    const rawIds = getPresetTierIds(groupKey, tier);
+    if (!scanData) return [];
+    if (groupKey === 'performance') {
+      const map = new Map((scanData.performance || []).map((p) => [p.id, p]));
+      return rawIds.filter((id) => map.has(id) && !map.get(id).applied);
+    }
+    if (groupKey === 'tweaks') {
+      const map = new Map((scanData.tweaks || []).map((t) => [t.id, t]));
+      return rawIds.filter((id) => map.has(id) && !map.get(id).applied);
+    }
+    if (groupKey === 'bloat') {
+      const map = new Map((scanData.bloat || []).map((b) => [b.id, b]));
+      return rawIds.filter((id) => map.get(id)?.installed);
+    }
+    return [];
+  }
+
+  function setsEqual(setObj, arr) {
+    if (setObj.size !== arr.length) return false;
+    for (const id of arr) {
+      if (!setObj.has(id)) return false;
+    }
+    return true;
+  }
+
+  function detectPresetTier(groupKey) {
+    const selSet = selected[groupKey];
+    const orderMap = {
+      performance: ['safe', 'recommended', 'gaming', 'advanced', 'off'],
+      tweaks: ['basic', 'recommended', 'advanced', 'off'],
+      bloat: ['recommended', 'advanced', 'off']
+    };
+    const tiers = orderMap[groupKey] || [];
+    const intent = presetIntent[groupKey];
+
+    if (intent && tiers.includes(intent)) {
+      const intentEligible = getEligiblePresetIds(groupKey, intent);
+      if (setsEqual(selSet, intentEligible)) return intent;
+    }
+    if (selSet.size === 0) return 'off';
+    for (const tier of tiers) {
+      if (tier === 'off') continue;
+      if (setsEqual(selSet, getEligiblePresetIds(groupKey, tier))) return tier;
+    }
+    return 'custom';
+  }
+
+  function syncPresetBarUI(groupKey) {
+    const cfgMap = {
+      performance: {
+        barId: 'perfPresetBar',
+        customId: 'perfPresetCustom',
+        summaryId: 'perfPresetSummary',
+        noteId: 'perfAdvancedNote',
+        noteTier: 'advanced',
+        totalItems: (scanData?.performance || []).length,
+        doneCount: (scanData?.performance || []).filter((p) => p.applied).length
+      },
+      tweaks: {
+        barId: 'privacyPresetBar',
+        customId: 'privacyPresetCustom',
+        summaryId: 'privacyPresetSummary',
+        noteId: null,
+        noteTier: null,
+        totalItems: (scanData?.tweaks || []).length,
+        doneCount: (scanData?.tweaks || []).filter((t) => t.applied).length
+      },
+      bloat: {
+        barId: 'appsPresetBar',
+        customId: 'appsPresetCustom',
+        summaryId: 'appsPresetSummary',
+        noteId: 'appsAdvancedNote',
+        noteTier: 'advanced',
+        totalItems: (scanData?.bloat || []).filter((b) => b.installed).length,
+        doneCount: (scanData?.bloat || []).filter((b) => !b.installed).length
+      }
+    };
+    const cfg = cfgMap[groupKey];
+    if (!cfg) return;
+
+    const bar = document.getElementById(cfg.barId);
+    const customPill = document.getElementById(cfg.customId);
+    const summaryEl = document.getElementById(cfg.summaryId);
+    const noteEl = cfg.noteId ? document.getElementById(cfg.noteId) : null;
+
+    const activeTier = detectPresetTier(groupKey);
+    const isCustom = activeTier === 'custom';
+
+    if (bar) {
+      bar.classList.toggle('has-active-preset', !isCustom);
+      bar.querySelectorAll('.preset-btn[data-preset]').forEach((btn) => {
+        const isOn = !isCustom && btn.dataset.preset === activeTier;
+        btn.setAttribute('aria-checked', String(isOn));
+        btn.setAttribute('tabindex', isOn ? '0' : (isCustom && btn.dataset.preset === 'recommended' ? '0' : '-1'));
+      });
+    }
+    if (customPill) customPill.hidden = !isCustom;
+    if (noteEl) noteEl.hidden = activeTier !== cfg.noteTier;
+
+    if (summaryEl) {
+      const queued = selected[groupKey].size;
+      if (!scanData) {
+        summaryEl.textContent = 'Scanning\u2026';
+      } else if (groupKey === 'bloat') {
+        const installedTotal = cfg.totalItems;
+        if (installedTotal === 0) {
+          summaryEl.textContent = 'No removable preinstalled apps found';
+        } else if (activeTier === 'off') {
+          summaryEl.textContent = `0 of ${installedTotal} selected`;
+        } else {
+          summaryEl.textContent = `${queued} of ${installedTotal} selected`;
+        }
+      } else {
+        const tierIds = (!isCustom && activeTier !== 'off') ? getPresetTierIds(groupKey, activeTier) : [];
+        const tierAlready = tierIds.length
+          ? tierIds.filter((id) => {
+            const list = groupKey === 'performance' ? scanData.performance : scanData.tweaks;
+            return list.find((x) => x.id === id)?.applied;
+          }).length
+          : cfg.doneCount;
+
+        if (isCustom) {
+          summaryEl.textContent = `Custom (${queued} queued \u00b7 ${cfg.doneCount} already active)`;
+        } else if (activeTier === 'off') {
+          summaryEl.textContent = queued === 0
+            ? `0 queued \u00b7 ${cfg.doneCount} already active`
+            : `${queued} queued`;
+        } else if (queued === 0 && tierIds.length > 0 && tierAlready === tierIds.length) {
+          summaryEl.textContent = `All ${activeTier} already active`;
+        } else if (tierAlready > 0) {
+          summaryEl.textContent = `${tierAlready} already active \u00b7 ${queued} queued to apply`;
+        } else {
+          summaryEl.textContent = `${queued} of ${cfg.totalItems} selected`;
+        }
+      }
+    }
+  }
+
+  function syncAllPresetBars() {
+    syncPresetBarUI('performance');
+    syncPresetBarUI('tweaks');
+    syncPresetBarUI('bloat');
+  }
+
+  function triggerWaveOnCards(container, changedIds) {
+    if (!container || !changedIds?.length || respectReducedMotion()) return;
+    const set = new Set(changedIds);
+    let idx = 0;
+    container.querySelectorAll('.setting-card[data-item-id]').forEach((card) => {
+      if (!set.has(card.dataset.itemId)) return;
+      card.classList.remove('is-auto-toggled');
+      card.style.setProperty('--wave-delay', `${Math.min(idx, 12) * 16}ms`);
+      void card.offsetWidth;
+      card.classList.add('is-auto-toggled');
+      const delayMs = Math.min(idx, 12) * 16;
+      setTimeout(() => card.classList.remove('is-auto-toggled'), delayMs + 460);
+      idx++;
+    });
+  }
+
+  function syncGroupInputsInPlace(groupKey, changedIds, { animate = true } = {}) {
+    const containerIdMap = {
+      performance: 'perfCardsContainer',
+      tweaks: 'tweaksCardsContainer',
+      bloat: 'bloatCardsContainer',
+      edge: 'edgeCardsContainer',
+      space: 'spaceCardsContainer'
+    };
+    const container = document.getElementById(containerIdMap[groupKey]);
+    if (!container) return;
+
+    const selSet = selected[groupKey];
+    const cards = container.querySelectorAll('.setting-card[data-item-id]');
+    if (!cards.length) {
+      if (groupKey === 'performance') renderPerfTab();
+      else if (groupKey === 'tweaks') renderTweaksTab();
+      else if (groupKey === 'bloat') renderBloatTab();
+      else if (groupKey === 'edge') renderEdgeTab();
+      else if (groupKey === 'space') renderSpaceTab();
+      if (animate) triggerWaveOnCards(container, changedIds);
+      return;
+    }
+
+    cards.forEach((card) => {
+      const id = card.dataset.itemId;
+      const input = card.querySelector('input[type="checkbox"]');
+      if (!input) return;
+      const nextChecked = selSet.has(id);
+      if (input.checked !== nextChecked) {
+        input.checked = nextChecked;
+        if (input.hasAttribute('switch')) syncSwitchStateLabel(input);
+      }
+    });
+    if (animate) triggerWaveOnCards(container, changedIds);
+  }
+
+  function applyPreset(groupKey, tier, { animate = true, fromGoal = false } = {}) {
+    if (!scanData) return;
+    const prev = new Set(selected[groupKey]);
+    const nextIds = getEligiblePresetIds(groupKey, tier);
+    const nextSet = new Set(nextIds);
+
+    const changed = [];
+    for (const id of prev) if (!nextSet.has(id)) changed.push(id);
+    for (const id of nextSet) if (!prev.has(id)) changed.push(id);
+
+    selected[groupKey].clear();
+    nextIds.forEach((id) => selected[groupKey].add(id));
+    presetIntent[groupKey] = tier;
+
+    if (!fromGoal) {
+      activeHomeGoal = null;
+      syncGoalCardsUI();
+    }
+
+    syncGroupInputsInPlace(groupKey, changed, { animate });
+    syncPresetBarUI(groupKey);
+    updateSummaryUI();
+  }
+
+  function syncGoalCardsUI() {
+    const group = document.getElementById('goalPickerGroup');
+    if (!group) return;
+    group.querySelectorAll('.goal-card[data-goal]').forEach((card) => {
+      const isSelected = Boolean(activeHomeGoal) && card.dataset.goal === activeHomeGoal;
+      card.setAttribute('aria-checked', String(isSelected));
+      card.setAttribute('tabindex', isSelected || (!activeHomeGoal && card.dataset.goal === 'balanced') ? '0' : '-1');
+    });
+  }
+
+  function applyHomeGoal(goalId, { animate = true } = {}) {
+    if (!scanData) return;
+    const prev = {
+      performance: new Set(selected.performance),
+      tweaks: new Set(selected.tweaks),
+      bloat: new Set(selected.bloat),
+      edge: new Set(selected.edge),
+      space: new Set(selected.space)
+    };
+
+    activeHomeGoal = goalId;
     selected.performance.clear();
     selected.tweaks.clear();
+    selected.bloat.clear();
+    selected.edge.clear();
+    selected.space.clear();
 
-    (scanData.edge?.components || []).forEach((c) => {
-      if (c.installed && c.recommended) selected.edge.add(c.id);
-    });
-    (scanData.space || []).forEach((s) => {
-      if ((Number(s.size) || 0) > 0 && s.recommended) selected.space.add(s.id);
-    });
-    (scanData.bloat || []).forEach((b) => {
-      if (b.installed && b.recommended) selected.bloat.add(b.id);
-    });
-    (scanData.performance || []).forEach((p) => {
-      if (!p.applied && p.recommended) selected.performance.add(p.id);
-    });
-    (scanData.tweaks || []).forEach((t) => {
-      if (!t.applied && t.recommended) selected.tweaks.add(t.id);
+    if (goalId === 'balanced') {
+      getEligiblePresetIds('performance', 'recommended').forEach((id) => selected.performance.add(id));
+      getEligiblePresetIds('tweaks', 'recommended').forEach((id) => selected.tweaks.add(id));
+      getEligiblePresetIds('bloat', 'recommended').forEach((id) => selected.bloat.add(id));
+      (scanData.space || []).forEach((s) => {
+        if ((Number(s.size) || 0) > 0 && s.recommended) selected.space.add(s.id);
+      });
+      (scanData.edge?.components || []).forEach((c) => {
+        if (c.installed && c.recommended && c.id !== 'edge-webview2') selected.edge.add(c.id);
+      });
+      presetIntent.performance = 'recommended';
+      presetIntent.tweaks = 'recommended';
+      presetIntent.bloat = 'recommended';
+    } else if (goalId === 'gaming') {
+      getEligiblePresetIds('performance', 'gaming').forEach((id) => selected.performance.add(id));
+      const tMap = new Map((scanData.tweaks || []).map((t) => [t.id, t]));
+      [...PRIVACY_PRESET_RECOMMENDED, 'tweak-gamedvr'].forEach((id) => {
+        if (tMap.has(id) && !tMap.get(id).applied) selected.tweaks.add(id);
+      });
+      getEligiblePresetIds('bloat', 'recommended').forEach((id) => selected.bloat.add(id));
+      (scanData.space || []).forEach((s) => {
+        if ((Number(s.size) || 0) > 0) selected.space.add(s.id);
+      });
+      presetIntent.performance = 'gaming';
+      presetIntent.tweaks = null;
+      presetIntent.bloat = 'recommended';
+    } else if (goalId === 'privacy') {
+      getEligiblePresetIds('tweaks', 'advanced').forEach((id) => selected.tweaks.add(id));
+      const bMap = new Map((scanData.bloat || []).map((b) => [b.id, b]));
+      PRIVACY_GOAL_APPS.forEach((id) => {
+        if (bMap.get(id)?.installed) selected.bloat.add(id);
+      });
+      presetIntent.performance = 'off';
+      presetIntent.tweaks = 'advanced';
+      presetIntent.bloat = null;
+    } else if (goalId === 'cleanup') {
+      (scanData.space || []).forEach((s) => {
+        if ((Number(s.size) || 0) > 0) selected.space.add(s.id);
+      });
+      presetIntent.performance = 'off';
+      presetIntent.tweaks = 'off';
+      presetIntent.bloat = 'off';
+    }
+
+    ['performance', 'tweaks', 'bloat', 'edge', 'space'].forEach((key) => {
+      const changed = [];
+      for (const id of prev[key]) if (!selected[key].has(id)) changed.push(id);
+      for (const id of selected[key]) if (!prev[key].has(id)) changed.push(id);
+      syncGroupInputsInPlace(key, changed, { animate });
     });
 
-    renderAll();
+    syncAllPresetBars();
+    syncGoalCardsUI();
+    updateSummaryUI();
+  }
+
+  function applyRecommendedDefaults() {
+    applyHomeGoal('balanced', { animate: false });
   }
 
   function pruneCompletedSelections() {
@@ -601,11 +1755,17 @@
     selected.bloat.clear();
     selected.performance.clear();
     selected.tweaks.clear();
-    renderPerfTab();
-    renderEdgeTab();
-    renderSpaceTab();
-    renderBloatTab();
-    renderTweaksTab();
+    presetIntent.performance = null;
+    presetIntent.tweaks = null;
+    presetIntent.bloat = null;
+    activeHomeGoal = null;
+    syncGoalCardsUI();
+    syncGroupInputsInPlace('performance', [], { animate: false });
+    syncGroupInputsInPlace('tweaks', [], { animate: false });
+    syncGroupInputsInPlace('bloat', [], { animate: false });
+    syncGroupInputsInPlace('edge', [], { animate: false });
+    syncGroupInputsInPlace('space', [], { animate: false });
+    syncAllPresetBars();
     updateSummaryUI();
   }
 
@@ -632,13 +1792,22 @@
 
     if (totalCount > 0) {
       if (countEl) {
-        countEl.textContent = `${totalCount} change${totalCount === 1 ? '' : 's'} selected`;
+        animateCounter(countEl, totalCount, {
+          format: (v) => {
+            const n = Math.round(v);
+            return `${n} change${n === 1 ? '' : 's'} selected`;
+          },
+          duration: 220
+        });
       }
       if (totalBytes > 0) {
         if (sepEl) sepEl.hidden = false;
         if (sizeEl) {
           sizeEl.hidden = false;
-          sizeEl.textContent = formatBytes(totalBytes);
+          animateCounter(sizeEl, totalBytes, {
+            format: (v) => formatBytes(v),
+            duration: 240
+          });
         }
       } else {
         if (sepEl) sepEl.hidden = true;
@@ -646,6 +1815,8 @@
       }
       showPendingBar(dockEl);
     } else if (dockEl) {
+      if (countEl) counterState.set(countEl, { value: 0, rafId: 0 });
+      if (sizeEl) counterState.set(sizeEl, { value: 0, rafId: 0 });
       if (dockEl.hidden) resetCopy();
       else hidePendingBar(dockEl, resetCopy);
     }
@@ -767,7 +1938,7 @@
     }
 
     if (aboutMeta) {
-      aboutMeta.textContent = `Version 2.0 \u00b7 ${isAdmin ? 'Administrator' : 'Standard user'}`;
+      aboutMeta.textContent = `Version 3.0 \u00b7 ${isAdmin ? 'Administrator' : 'Standard user'}`;
     }
     if (settingsElevate) {
       settingsElevate.hidden = Boolean(isAdmin);
@@ -975,13 +2146,40 @@
     const statusTitle = document.getElementById('homeStatusTitle');
     const statusDesc = document.getElementById('homeStatusDesc');
     const btnOpt = document.getElementById('btnOptimizeEverythingNow');
+    const selStats = getTotalSelectionStats();
+    const goalLabels = {
+      balanced: 'Balanced',
+      gaming: 'Gaming Boost',
+      privacy: 'Privacy & No AI',
+      cleanup: 'Disk Cleanup Only'
+    };
+
     if (statusTitle && statusDesc) {
-      if (recCount > 0) {
-        statusTitle.textContent = `${recCount} improvement${recCount === 1 ? '' : 's'} available`;
+      if (activeHomeGoal && selStats.totalCount > 0) {
+        animateCounter(statusTitle, selStats.totalCount, {
+          format: (v) => {
+            const n = Math.round(v);
+            return `${n} change${n === 1 ? '' : 's'} ready`;
+          }
+        });
+        const freePart = selStats.totalBytes > 0 ? `Frees about ${formatBytes(selStats.totalBytes)}. ` : '';
+        statusDesc.textContent = `${goalLabels[activeHomeGoal] || 'Custom'} mode selected. ${freePart}Nothing changes until you confirm.`;
+      } else if (activeHomeGoal && selStats.totalCount === 0) {
+        statusTitle.textContent = `All set for ${goalLabels[activeHomeGoal] || 'this mode'}`;
+        counterState.set(statusTitle, { value: 0, rafId: 0 });
+        statusDesc.textContent = 'Every item in this mode is already applied or clean on this PC.';
+      } else if (recCount > 0) {
+        animateCounter(statusTitle, recCount, {
+          format: (v) => {
+            const n = Math.round(v);
+            return `${n} improvement${n === 1 ? '' : 's'} available`;
+          }
+        });
         const freePart = recBytes > 0 ? `Frees about ${formatBytes(recBytes)} and tunes this PC.` : 'Applies recommended tuning and privacy settings.';
         statusDesc.textContent = `${freePart} Nothing changes until you review it.`;
       } else {
         statusTitle.textContent = 'Your PC is optimized';
+        counterState.set(statusTitle, { value: 0, rafId: 0 });
         statusDesc.textContent = 'All recommended tweaks, cleanups, and removals are complete.';
       }
     }
@@ -990,41 +2188,71 @@
     // Area rows
     const homePerfSub = document.getElementById('homePerfSub');
     if (homePerfSub) {
-      homePerfSub.textContent = recPerf.length > 0
-        ? `${recPerf.length} tweak${recPerf.length === 1 ? '' : 's'} for your hardware`
-        : 'All recommended tuning applied';
+      homePerfSub.textContent = selected.performance.size > 0
+        ? `${selected.performance.size} queued to apply`
+        : (recPerf.length > 0 ? `${recPerf.length} recommended for your hardware` : 'All recommended tuning applied');
     }
-    setAreaMeta(document.getElementById('homePerfCount'), `${recPerf.length}`, recPerf.length === 0);
+    setAreaMeta(
+      document.getElementById('homePerfCount'),
+      selected.performance.size > 0 ? `${selected.performance.size} queued` : `${recPerf.length}`,
+      selected.performance.size === 0 && recPerf.length === 0
+    );
 
     const homeBloatSub = document.getElementById('homeBloatSub');
     if (homeBloatSub) {
-      homeBloatSub.textContent = recBloat.length > 0
-        ? `${recBloat.length} preinstalled app${recBloat.length === 1 ? '' : 's'}${recBloatBytes > 0 ? ` \u00b7 ${formatBytes(recBloatBytes)}` : ''}`
-        : 'No recommended apps remaining';
+      homeBloatSub.textContent = selected.bloat.size > 0
+        ? `${selected.bloat.size} app${selected.bloat.size === 1 ? '' : 's'} queued to remove`
+        : (recBloat.length > 0
+          ? `${recBloat.length} preinstalled app${recBloat.length === 1 ? '' : 's'}${recBloatBytes > 0 ? ` \u00b7 ${formatBytes(recBloatBytes)}` : ''}`
+          : 'No recommended apps remaining');
     }
-    setAreaMeta(document.getElementById('homeBloatCount'), `${recBloat.length}`, recBloat.length === 0);
+    setAreaMeta(
+      document.getElementById('homeBloatCount'),
+      selected.bloat.size > 0 ? `${selected.bloat.size} queued` : `${recBloat.length}`,
+      selected.bloat.size === 0 && recBloat.length === 0
+    );
 
     const homeSpaceSub = document.getElementById('homeSpaceSub');
+    const selSpaceBytes = (scanData.space || []).reduce(
+      (sum, s) => sum + (selected.space.has(s.id) ? (Number(s.size) || 0) : 0),
+      0
+    );
     if (homeSpaceSub) {
-      homeSpaceSub.textContent = spaceTotalBytes > 0
-        ? `${formatBytes(spaceTotalBytes)} of caches`
-        : 'All tracked caches are clean';
+      homeSpaceSub.textContent = selected.space.size > 0
+        ? `${formatBytes(selSpaceBytes)} queued to clean`
+        : (spaceTotalBytes > 0 ? `${formatBytes(spaceTotalBytes)} of caches` : 'All tracked caches are clean');
     }
-    setAreaMeta(document.getElementById('homeSpaceCount'), formatBytes(spaceTotalBytes), spaceTotalBytes <= 0);
+    setAreaMeta(
+      document.getElementById('homeSpaceCount'),
+      selected.space.size > 0 ? formatBytes(selSpaceBytes) : formatBytes(spaceTotalBytes),
+      selected.space.size === 0 && spaceTotalBytes <= 0
+    );
 
     const homeEdgeSub = document.getElementById('homeEdgeSub');
     if (homeEdgeSub) {
-      homeEdgeSub.textContent = edgeInstalled.length > 0
-        ? `Installed \u00b7 ${recEdgeBytes > 0 ? `${formatBytes(recEdgeBytes)} removable` : 'can be removed'}`
-        : 'Already removed';
+      homeEdgeSub.textContent = selected.edge.size > 0
+        ? `${selected.edge.size} component${selected.edge.size === 1 ? '' : 's'} queued`
+        : (edgeInstalled.length > 0
+          ? `Installed \u00b7 ${recEdgeBytes > 0 ? `${formatBytes(recEdgeBytes)} removable` : 'can be removed'}`
+          : 'Already removed');
     }
-    setAreaMeta(document.getElementById('homeEdgeCount'), recEdge.length > 0 ? `${recEdge.length}` : '', edgeInstalled.length === 0);
+    setAreaMeta(
+      document.getElementById('homeEdgeCount'),
+      selected.edge.size > 0 ? `${selected.edge.size} queued` : (recEdge.length > 0 ? `${recEdge.length}` : ''),
+      selected.edge.size === 0 && edgeInstalled.length === 0
+    );
 
     const homeTweaksSub = document.getElementById('homeTweaksSub');
     if (homeTweaksSub) {
-      homeTweaksSub.textContent = `${appliedTweaks} of ${totalTweaks} applied`;
+      homeTweaksSub.textContent = selected.tweaks.size > 0
+        ? `${selected.tweaks.size} queued \u00b7 ${appliedTweaks} of ${totalTweaks} applied`
+        : `${appliedTweaks} of ${totalTweaks} applied`;
     }
-    setAreaMeta(document.getElementById('homeTweaksCount'), `${recTweaks.length}`, recTweaks.length === 0);
+    setAreaMeta(
+      document.getElementById('homeTweaksCount'),
+      selected.tweaks.size > 0 ? `${selected.tweaks.size} queued` : `${recTweaks.length}`,
+      selected.tweaks.size === 0 && recTweaks.length === 0
+    );
 
     // Storage page total line
     const spaceTotalLine = document.getElementById('spaceTotalLine');
@@ -1040,19 +2268,21 @@
       if (el) el.textContent = text;
     };
     setNavCount('navBadgeHealth', `${overallHealthScore}`);
-    setNavCount('navBadgePerf', recPerf.length > 0 ? `${recPerf.length}` : '');
+    setNavCount('navBadgePerf', selected.performance.size > 0 ? `${selected.performance.size}` : (recPerf.length > 0 ? `${recPerf.length}` : ''));
     setNavCount('navBadgeTweaks', totalTweaks > 0 ? `${appliedTweaks}/${totalTweaks}` : '');
-    setNavCount('navBadgeBloat', bloatInstalled.length > 0 ? `${bloatInstalled.length}` : '');
-    setNavCount('navBadgeEdge', recEdgeBytes > 0 ? formatBytes(recEdgeBytes) : '');
+    setNavCount('navBadgeBloat', selected.bloat.size > 0 ? `${selected.bloat.size}` : (bloatInstalled.length > 0 ? `${bloatInstalled.length}` : ''));
+    setNavCount('navBadgeEdge', selected.edge.size > 0 ? `${selected.edge.size}` : (recEdgeBytes > 0 ? formatBytes(recEdgeBytes) : ''));
     setNavCount('navBadgeSpace', spaceTotalBytes > 0 ? formatBytes(spaceTotalBytes) : '');
 
+    updateImpactDisplays();
+    syncGoalCardsUI();
     updatePendingBar();
   }
 
   /* ==========================================================================
      Customize Pages: Settings Cards, Expanders, Switches & Checkboxes
      ========================================================================== */
-  function bindCardToggle(headEl, inputEl, targetSet, itemId, { syncSwitch = false } = {}) {
+  function bindCardToggle(headEl, inputEl, targetSet, itemId, { syncSwitch = false, groupKey = '' } = {}) {
     if (!headEl || !inputEl) return;
     if (syncSwitch) syncSwitchStateLabel(inputEl);
 
@@ -1060,7 +2290,15 @@
       if (checked) targetSet.add(itemId);
       else targetSet.delete(itemId);
       if (syncSwitch) syncSwitchStateLabel(inputEl);
-      updatePendingBar();
+      if (groupKey && presetIntent[groupKey] !== undefined) {
+        presetIntent[groupKey] = null;
+        syncPresetBarUI(groupKey);
+      }
+      if (activeHomeGoal) {
+        activeHomeGoal = null;
+        syncGoalCardsUI();
+      }
+      updateSummaryUI();
     };
 
     inputEl.addEventListener('change', () => applyState(inputEl.checked));
@@ -1075,10 +2313,8 @@
   function createSettingCard({
     item,
     prefix,
+    groupKey = '',
     isChecked,
-    statusText = '',
-    statusWarn = false,
-    showCheck = false,
     sizeLabel = '',
     sizeStrong = false,
     controlType = 'switch', // 'switch' | 'checkbox'
@@ -1088,21 +2324,22 @@
   }) {
     const safeId = String(item.id || 'item').replace(/[^a-zA-Z0-9_-]/g, '-');
     const panelId = `${prefix}-why-${safeId}`;
+    const meta = getBeginnerMeta(item, groupKey);
     const fullDesc = String(item.description || '').replace(/\s*\(\s*\)/g, '').trim();
-    const shortDesc = shortenDescription(fullDesc);
     const reason = String(item.reason || reasonsMap[item.id] || '').trim();
-    const hasExtraDetails = Boolean(
-      (reason && reason !== shortDesc) ||
-      (fullDesc && fullDesc !== shortDesc) ||
-      extraMeta
-    );
+    const hasExtraDetails = Boolean(meta.why || fullDesc || reason || extraMeta);
 
     const card = document.createElement('div');
     card.className = 'setting-card';
     card.dataset.expanded = 'false';
+    card.dataset.itemId = String(item.id || '');
+    card.dataset.group = groupKey;
 
-    const statusMarkup = statusText
-      ? `<span class="row-status${statusWarn ? ' is-optional' : ''}">${showCheck ? CHECK_SVG : ''}${escapeHtml(statusText)}</span>`
+    const statusCls = meta.statusKind === 'warn'
+      ? ' is-optional'
+      : (meta.statusKind === 'advanced' ? ' is-advanced' : '');
+    const statusMarkup = meta.statusLabel
+      ? `<span class="row-status${statusCls}">${meta.statusKind === 'done' ? CHECK_SVG : ''}${escapeHtml(meta.statusLabel)}</span>`
       : '';
 
     const sizeMarkup = sizeLabel
@@ -1110,39 +2347,47 @@
       : '';
 
     const controlMarkup = controlType === 'checkbox'
-      ? `<input type="checkbox" class="fluent-checkbox" ${isChecked ? 'checked' : ''} aria-label="Select ${escapeHtml(item.name)}" />`
-      : `<label class="switch-control" aria-label="Select ${escapeHtml(item.name)}">
+      ? `<input type="checkbox" class="fluent-checkbox" ${isChecked ? 'checked' : ''} aria-label="Select ${escapeHtml(meta.title)}" />`
+      : `<label class="switch-control" aria-label="Select ${escapeHtml(meta.title)}">
            <span class="switch-state">${isChecked ? 'On' : 'Off'}</span>
            <input type="checkbox" switch ${isChecked ? 'checked' : ''} />
          </label>`;
 
     const expanderBtnMarkup = hasExtraDetails
-      ? `<button type="button" class="setting-expander-btn" aria-expanded="false" aria-controls="${panelId}" aria-label="Show details for ${escapeHtml(item.name)}" title="Details">${CHEVRON_DOWN_SVG}</button>`
+      ? `<button type="button" class="setting-expander-btn" aria-expanded="false" aria-controls="${panelId}" aria-label="What this changes: ${escapeHtml(meta.title)}" title="What this changes"><span class="setting-expander-label">What this changes</span>${CHEVRON_DOWN_SVG}</button>`
       : '';
 
-    const expandedLines = [];
-    if (fullDesc && fullDesc !== shortDesc) {
-      expandedLines.push(`<div>${escapeHtml(fullDesc)}</div>`);
+    const techLines = [];
+    if (item.name && item.name !== meta.title) {
+      techLines.push(`<div class="setting-why-meta"><span class="setting-why-tech-label">Windows setting:</span>${escapeHtml(item.name)}</div>`);
     }
-    if (reason && reason !== fullDesc && reason !== shortDesc) {
-      expandedLines.push(`<div${expandedLines.length ? ' class="setting-why-meta"' : ''}>${escapeHtml(reason)}</div>`);
+    if (fullDesc && fullDesc !== meta.why) {
+      techLines.push(`<div class="setting-why-meta"><span class="setting-why-tech-label">Technical detail:</span>${escapeHtml(fullDesc)}</div>`);
+    }
+    if (reason && reason !== fullDesc && reason !== meta.why) {
+      techLines.push(`<div class="setting-why-meta"><span class="setting-why-tech-label">Profile note:</span>${escapeHtml(reason)}</div>`);
     }
     if (extraMeta) {
-      expandedLines.push(`<div class="setting-why-meta">${escapeHtml(extraMeta)}</div>`);
+      techLines.push(`<div class="setting-why-meta">${escapeHtml(extraMeta)}</div>`);
     }
 
     const expanderBodyMarkup = hasExtraDetails
-      ? `<div class="setting-why-note" id="${panelId}" data-expanded="false" inert>${expandedLines.join('')}</div>`
+      ? `<div class="setting-why-note" id="${panelId}" data-expanded="false" inert>
+           <div class="setting-why-inner">
+             ${meta.why ? `<div class="setting-why-plain">${escapeHtml(meta.why)}</div>` : ''}
+             ${techLines.length ? `<div class="setting-why-tech-block">${techLines.join('')}</div>` : ''}
+           </div>
+         </div>`
       : '';
 
     card.innerHTML = `
       <div class="setting-card-head">
         <div class="setting-info">
           <div class="setting-title-row">
-            <span class="setting-title">${escapeHtml(item.name)}</span>
+            <span class="setting-title">${escapeHtml(meta.title)}</span>
             ${statusMarkup}
           </div>
-          ${shortDesc ? `<p class="setting-desc">${escapeHtml(shortDesc)}</p>` : ''}
+          ${meta.subtitle ? `<p class="setting-desc">${escapeHtml(meta.subtitle)}</p>` : ''}
         </div>
         <div class="setting-controls">
           ${sizeMarkup}
@@ -1169,7 +2414,7 @@
 
     const head = card.querySelector('.setting-card-head');
     const input = card.querySelector('input[type="checkbox"]');
-    bindCardToggle(head, input, targetSet, item.id, { syncSwitch: controlType === 'switch' });
+    bindCardToggle(head, input, targetSet, item.id, { syncSwitch: controlType === 'switch', groupKey });
     return card;
   }
 
@@ -1212,10 +2457,8 @@
         stack.appendChild(createSettingCard({
           item: p,
           prefix: 'perf',
+          groupKey: 'performance',
           isChecked: selected.performance.has(p.id),
-          statusText: p.applied ? 'Applied' : (!p.recommended ? 'Optional' : ''),
-          statusWarn: !p.applied && !p.recommended,
-          showCheck: Boolean(p.applied),
           controlType: 'switch',
           reasonsMap,
           targetSet: selected.performance
@@ -1224,6 +2467,7 @@
       section.appendChild(stack);
       container.appendChild(section);
     });
+    syncPresetBarUI('performance');
   }
 
   function renderTweaksTab() {
@@ -1237,15 +2481,14 @@
       container.appendChild(createSettingCard({
         item: t,
         prefix: 'tweak',
+        groupKey: 'tweaks',
         isChecked: selected.tweaks.has(t.id),
-        statusText: t.applied ? 'Applied' : (t.recommended === false ? 'Optional' : ''),
-        statusWarn: !t.applied && t.recommended === false,
-        showCheck: Boolean(t.applied),
         controlType: 'switch',
         reasonsMap,
         targetSet: selected.tweaks
       }));
     });
+    syncPresetBarUI('tweaks');
   }
 
   function getFilteredBloatItems() {
@@ -1254,7 +2497,8 @@
       if (showInstalledOnly && !b.installed) return false;
       if (bloatSearchQuery) {
         const q = bloatSearchQuery.toLowerCase();
-        const hay = `${b.name} ${b.pattern} ${b.description} ${b.category}`.toLowerCase();
+        const meta = getBeginnerMeta(b, 'bloat');
+        const hay = `${meta.title} ${meta.subtitle} ${meta.keywords.join(' ')} ${b.name} ${b.pattern} ${b.description} ${b.category}`.toLowerCase();
         if (!hay.includes(q)) return false;
       }
       return true;
@@ -1271,6 +2515,7 @@
     if (!items.length) {
       container.innerHTML =
         '<div class="empty-state">No matching apps found. Turn off "Installed only" to see removed apps.</div>';
+      syncPresetBarUI('bloat');
       return;
     }
 
@@ -1296,10 +2541,8 @@
         stack.appendChild(createSettingCard({
           item: b,
           prefix: 'bloat',
+          groupKey: 'bloat',
           isChecked: selected.bloat.has(b.id),
-          statusText: !b.installed ? 'Removed' : (!b.recommended ? 'Optional' : ''),
-          statusWarn: b.installed && !b.recommended,
-          showCheck: !b.installed,
           sizeLabel: sizeBytes > 0 ? formatBytes(sizeBytes) : (b.installed ? '' : '0 MB'),
           sizeStrong: false,
           controlType: 'checkbox',
@@ -1310,6 +2553,7 @@
       section.appendChild(stack);
       container.appendChild(section);
     }
+    syncPresetBarUI('bloat');
   }
 
   function renderEdgeTab() {
@@ -1334,10 +2578,8 @@
       container.appendChild(createSettingCard({
         item: comp,
         prefix: 'edge',
+        groupKey: 'edge',
         isChecked: selected.edge.has(comp.id),
-        statusText: !comp.installed ? 'Removed' : (comp.danger === 'warning' ? 'Optional' : ''),
-        statusWarn: comp.installed && comp.danger === 'warning',
-        showCheck: !comp.installed,
         sizeLabel: comp.id === 'edge-lock' ? 'Policy' : formatBytes(sizeBytes),
         sizeStrong: false,
         controlType: 'checkbox',
@@ -1358,9 +2600,8 @@
       container.appendChild(createSettingCard({
         item,
         prefix: 'space',
+        groupKey: 'space',
         isChecked: selected.space.has(item.id),
-        statusText: item.requiresAdmin ? 'Admin' : '',
-        statusWarn: Boolean(item.requiresAdmin),
         sizeLabel: formatBytes(Number(item.size) || 0),
         sizeStrong: true,
         controlType: 'checkbox',
@@ -1387,13 +2628,14 @@
       for (const id of set) {
         const item = g.map.get(id);
         if (!item) continue;
+        const meta = getBeginnerMeta(item, g.key);
         const sizeBytes = (g.key === 'bloat' || g.key === 'edge' || g.key === 'space')
           ? (Number(item.size) || 0)
           : 0;
         const caption = sizeBytes > 0
           ? (g.key === 'space' ? `Frees ${formatBytes(sizeBytes)}` : `Removes ${formatBytes(sizeBytes)}`)
-          : shortenDescription(item.description || item.reason || (g.key === 'edge' ? 'Blocks reinstall' : ''));
-        g.items.push({ id, name: item.name, caption, sizeBytes });
+          : meta.subtitle;
+        g.items.push({ id, name: meta.title, caption, sizeBytes });
       }
     });
     return groups;
@@ -1425,8 +2667,15 @@
     if (btn) {
       btn.disabled = totalCount === 0;
       const verb = isDryRun ? 'Simulate' : 'Apply';
-      btn.textContent = `${verb} ${totalCount} change${totalCount === 1 ? '' : 's'}`;
+      animateCounter(btn, totalCount, {
+        format: (v) => {
+          const n = Math.round(v);
+          return `${verb} ${n} change${n === 1 ? '' : 's'}`;
+        },
+        duration: 180
+      });
     }
+    updateImpactDisplays();
   }
 
   function renderReviewBody() {
@@ -1464,14 +2713,14 @@
         chk.addEventListener('change', () => {
           if (chk.checked) selected[g.key].add(item.id);
           else selected[g.key].delete(item.id);
+          if (presetIntent[g.key] !== undefined) presetIntent[g.key] = null;
+          activeHomeGoal = null;
           head.querySelector('.review-group-count').textContent = String(selected[g.key].size);
+          syncGroupInputsInPlace(g.key, [], { animate: false });
+          syncAllPresetBars();
+          syncGoalCardsUI();
           updateReviewFooter();
-          updatePendingBar();
-          if (g.key === 'performance') renderPerfTab();
-          else if (g.key === 'tweaks') renderTweaksTab();
-          else if (g.key === 'bloat') renderBloatTab();
-          else if (g.key === 'edge') renderEdgeTab();
-          else if (g.key === 'space') renderSpaceTab();
+          updateSummaryUI();
         });
         sec.appendChild(label);
       });
@@ -2846,7 +4095,324 @@
     renderBloatTab();
     renderTweaksTab();
     renderHealthTab();
+    syncAllPresetBars();
+    syncGoalCardsUI();
     updateSummaryUI();
+  }
+
+  /* ==========================================================================
+     Quick Find Command Palette (Ctrl+K)
+     ========================================================================== */
+  const QUICK_FIND_PAGES = [
+    { kind: 'page', tabId: 'tab-home', title: 'Home', subtitle: 'Guided setup, goal picker, and impact preview', keywords: ['home', 'overview', 'start', 'goal', 'balanced', 'gaming'] },
+    { kind: 'page', tabId: 'tab-health', title: 'Health monitor', subtitle: 'Live CPU, Memory, Disk, Network & GPU charts', keywords: ['health', 'monitor', 'cpu', 'gpu', 'ram', 'temp', 'temperature', 'task manager', 'charts'] },
+    { kind: 'page', tabId: 'tab-perf', title: 'Performance', subtitle: 'Presets and hardware-matched speed tuning', keywords: ['performance', 'fps', 'speed', 'presets', 'gaming', 'safe', 'advanced', 'lag'] },
+    { kind: 'page', tabId: 'tab-tweaks', title: 'Privacy', subtitle: 'Stop ads, Recall AI snapshots, Copilot & tracking', keywords: ['privacy', 'ads', 'ai', 'copilot', 'recall', 'telemetry', 'tracking', 'bing'] },
+    { kind: 'page', tabId: 'tab-bloat', title: 'Apps', subtitle: 'Remove preinstalled Windows apps safely', keywords: ['apps', 'bloat', 'uninstall', 'onedrive', 'xbox', 'widgets', 'copilot'] },
+    { kind: 'page', tabId: 'tab-edge', title: 'Microsoft Edge', subtitle: 'Remove Edge browser, updater services & lock policy', keywords: ['edge', 'browser', 'webview2', 'microsoft edge'] },
+    { kind: 'page', tabId: 'tab-space', title: 'Storage', subtitle: 'Clean shader caches, temp files, Recycle Bin & logs', keywords: ['storage', 'space', 'disk', 'clean', 'cache', 'temp', 'gb'] },
+    { kind: 'page', tabId: 'tab-settings', title: 'Settings', subtitle: 'Theme, restore point, dry run, export/import preset & undo', keywords: ['settings', 'theme', 'light', 'dark', 'export', 'import', 'preset', 'json', 'restore', 'undo', 'log'] }
+  ];
+
+  function buildQuickFindEntries() {
+    const entries = [...QUICK_FIND_PAGES];
+    if (!scanData) return entries;
+
+    const addGroup = (groupKey, tabId, groupLabel, list, controlType) => {
+      (list || []).forEach((item) => {
+        const meta = getBeginnerMeta(item, groupKey);
+        const sizeBytes = (groupKey === 'bloat' || groupKey === 'edge' || groupKey === 'space')
+          ? (Number(item.size) || 0)
+          : 0;
+        const sizePart = sizeBytes > 0 ? ` \u00b7 ${formatBytes(sizeBytes)}` : '';
+        entries.push({
+          kind: 'item',
+          groupKey,
+          tabId,
+          id: item.id,
+          title: meta.title,
+          subtitle: meta.subtitle,
+          metaLabel: `${groupLabel}${meta.statusLabel ? ` \u00b7 ${meta.statusLabel}` : ''}${sizePart}`,
+          isWarn: meta.statusKind === 'warn',
+          controlType,
+          searchText: [
+            meta.title,
+            meta.subtitle,
+            meta.why,
+            meta.keywords.join(' '),
+            groupLabel,
+            item.name || '',
+            item.description || '',
+            item.category || '',
+            item.pattern || '',
+            item.id || ''
+          ].join(' ').toLowerCase()
+        });
+      });
+    };
+
+    addGroup('performance', 'tab-perf', 'Performance', scanData.performance, 'switch');
+    addGroup('tweaks', 'tab-tweaks', 'Privacy', scanData.tweaks, 'switch');
+    addGroup('bloat', 'tab-bloat', 'Apps', scanData.bloat, 'checkbox');
+    addGroup('edge', 'tab-edge', 'Microsoft Edge', scanData.edge?.components, 'checkbox');
+    addGroup('space', 'tab-space', 'Storage', scanData.space, 'checkbox');
+
+    return entries;
+  }
+
+  function jumpToItemInTab(tabId, itemId) {
+    const dlg = document.getElementById('quickFindDialog');
+    if (dlg?.open) closeTopLayer(dlg);
+
+    if (itemId && tabId === 'tab-bloat') {
+      const bloatItem = (scanData?.bloat || []).find((b) => b.id === itemId);
+      if (bloatItem && !bloatItem.installed && showInstalledOnly) {
+        const chk = document.getElementById('chkShowInstalledOnly');
+        if (chk) {
+          chk.checked = false;
+          syncSwitchStateLabel(chk);
+        }
+        showInstalledOnly = false;
+        renderBloatTab();
+      }
+      if (bloatSearchQuery) {
+        const si = document.getElementById('bloatSearchInput');
+        if (si) si.value = '';
+        bloatSearchQuery = '';
+        renderBloatTab();
+      }
+    }
+
+    switchTab(tabId, { focusHeading: !itemId });
+    if (!itemId) return;
+
+    setTimeout(() => {
+      const card = document.querySelector(`#${tabId} .setting-card[data-item-id="${CSS.escape(itemId)}"]`);
+      if (!card) return;
+      card.scrollIntoView({ behavior: respectReducedMotion() ? 'auto' : 'smooth', block: 'center' });
+      const expBtn = card.querySelector('.setting-expander-btn');
+      const expNote = card.querySelector('.setting-why-note');
+      if (expBtn && expNote && expBtn.getAttribute('aria-expanded') !== 'true') {
+        expBtn.setAttribute('aria-expanded', 'true');
+        expNote.dataset.expanded = 'true';
+        card.dataset.expanded = 'true';
+        expNote.removeAttribute('inert');
+      }
+      if (!respectReducedMotion()) {
+        card.classList.remove('is-auto-toggled');
+        card.style.setProperty('--wave-delay', '0ms');
+        void card.offsetWidth;
+        card.classList.add('is-auto-toggled');
+        setTimeout(() => card.classList.remove('is-auto-toggled'), 460);
+      }
+    }, 240);
+  }
+
+  function renderQuickFindResults(queryRaw = '') {
+    const listEl = document.getElementById('quickFindResults');
+    const emptyEl = document.getElementById('quickFindEmpty');
+    if (!listEl || !emptyEl) return;
+
+    const q = String(queryRaw || '').trim().toLowerCase();
+    const tokens = q ? q.split(/\s+/).filter(Boolean) : [];
+    const entries = buildQuickFindEntries();
+
+    let matches;
+    if (!tokens.length) {
+      const featuredIds = new Set(['perf-hags', 'perf-svchost', 'tweak-recall', 'tweak-consumer-ads', 'tweak-classic-menu', 'perf-mouse-raw']);
+      const pages = entries.filter((e) => e.kind === 'page');
+      const featured = entries.filter((e) => e.kind === 'item' && featuredIds.has(e.id));
+      matches = [...featured, ...pages];
+    } else {
+      matches = entries.filter((e) => {
+        const hay = e.kind === 'page'
+          ? `${e.title} ${e.subtitle} ${e.keywords.join(' ')}`.toLowerCase()
+          : e.searchText;
+        return tokens.every((tok) => hay.includes(tok));
+      }).slice(0, 36);
+    }
+
+    listEl.innerHTML = '';
+    if (!matches.length) {
+      emptyEl.hidden = false;
+      return;
+    }
+    emptyEl.hidden = true;
+
+    matches.forEach((m) => {
+      const row = document.createElement('div');
+      row.className = 'qf-row';
+      row.setAttribute('role', 'option');
+
+      if (m.kind === 'page') {
+        row.innerHTML = `
+          <div class="qf-row-main">
+            <div class="qf-row-title-line">
+              <span class="qf-row-title">${escapeHtml(m.title)}</span>
+              <span class="qf-row-meta">Page</span>
+            </div>
+            <div class="qf-row-sub">${escapeHtml(m.subtitle)}</div>
+          </div>
+          <div class="qf-row-actions">
+            <button type="button" class="btn-link-sm" data-qf-jump>Go to page</button>
+          </div>
+        `;
+        row.querySelector('[data-qf-jump]').addEventListener('click', () => jumpToItemInTab(m.tabId, null));
+      } else {
+        const isChecked = selected[m.groupKey]?.has(m.id);
+        const toggleHtml = m.controlType === 'checkbox'
+          ? `<input type="checkbox" class="fluent-checkbox" ${isChecked ? 'checked' : ''} aria-label="Select ${escapeHtml(m.title)}" />`
+          : `<label class="switch-control" aria-label="Select ${escapeHtml(m.title)}">
+               <span class="switch-state">${isChecked ? 'On' : 'Off'}</span>
+               <input type="checkbox" switch ${isChecked ? 'checked' : ''} />
+             </label>`;
+        row.innerHTML = `
+          <div class="qf-row-main">
+            <div class="qf-row-title-line">
+              <span class="qf-row-title">${escapeHtml(m.title)}</span>
+              <span class="qf-row-meta${m.isWarn ? ' is-warn' : ''}">${escapeHtml(m.metaLabel)}</span>
+            </div>
+            <div class="qf-row-sub">${escapeHtml(m.subtitle)}</div>
+          </div>
+          <div class="qf-row-actions">
+            <button type="button" class="btn-link-sm" data-qf-jump>Go to section</button>
+            ${toggleHtml}
+          </div>
+        `;
+        const input = row.querySelector('input[type="checkbox"]');
+        if (input) {
+          if (m.controlType === 'switch') syncSwitchStateLabel(input);
+          input.addEventListener('change', () => {
+            if (input.checked) selected[m.groupKey].add(m.id);
+            else selected[m.groupKey].delete(m.id);
+            if (m.controlType === 'switch') syncSwitchStateLabel(input);
+            if (presetIntent[m.groupKey] !== undefined) presetIntent[m.groupKey] = null;
+            activeHomeGoal = null;
+            syncGroupInputsInPlace(m.groupKey, [], { animate: false });
+            syncAllPresetBars();
+            syncGoalCardsUI();
+            updateSummaryUI();
+          });
+        }
+        row.querySelector('[data-qf-jump]').addEventListener('click', () => jumpToItemInTab(m.tabId, m.id));
+      }
+      listEl.appendChild(row);
+    });
+  }
+
+  function openQuickFind() {
+    const dlg = document.getElementById('quickFindDialog');
+    const input = document.getElementById('quickFindInput');
+    if (!dlg) return;
+    if (!dlg.open) {
+      renderQuickFindResults(input?.value || '');
+      dlg.showModal();
+    }
+    if (input) {
+      input.focus();
+      input.select();
+    }
+  }
+
+  /* ==========================================================================
+     Settings: Export / Import Preset (.json)
+     ========================================================================== */
+  function setPresetIoStatus(msg, isError = false) {
+    const el = document.getElementById('presetIoStatus');
+    if (!el) return;
+    el.textContent = msg;
+    el.className = `preset-io-status${isError ? ' is-error' : ''}`;
+    el.hidden = !msg;
+  }
+
+  function exportPresetJson() {
+    const payload = {
+      app: 'WinPurge',
+      version: 3,
+      exportedAt: new Date().toISOString(),
+      goal: activeHomeGoal,
+      presets: {
+        performance: detectPresetTier('performance'),
+        tweaks: detectPresetTier('tweaks'),
+        bloat: detectPresetTier('bloat')
+      },
+      selected: {
+        performance: Array.from(selected.performance),
+        tweaks: Array.from(selected.tweaks),
+        bloat: Array.from(selected.bloat),
+        edge: Array.from(selected.edge),
+        space: Array.from(selected.space)
+      }
+    };
+    const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = 'winpurge-preset.json';
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+    const total = getTotalSelectionStats().totalCount;
+    setPresetIoStatus(`Exported ${total} selected item${total === 1 ? '' : 's'} to winpurge-preset.json.`);
+  }
+
+  async function importPresetFile(file) {
+    if (!file) return;
+    if (!scanData) {
+      setPresetIoStatus('Wait for the system scan to finish before importing a preset.', true);
+      return;
+    }
+    try {
+      const text = await file.text();
+      const parsed = JSON.parse(text);
+      const selObj = parsed?.selected && typeof parsed.selected === 'object' ? parsed.selected : null;
+      if (!selObj) {
+        setPresetIoStatus('That file is not a valid WinPurge preset (missing "selected" object).', true);
+        return;
+      }
+
+      const perfMap = new Map((scanData.performance || []).map((p) => [p.id, p]));
+      const tweakMap = new Map((scanData.tweaks || []).map((t) => [t.id, t]));
+      const bloatMap = new Map((scanData.bloat || []).map((b) => [b.id, b]));
+      const edgeMap = new Map((scanData.edge?.components || []).map((c) => [c.id, c]));
+      const spaceMap = new Map((scanData.space || []).map((s) => [s.id, s]));
+
+      const filterIds = (arr, predicate) => Array.isArray(arr) ? arr.filter((id) => typeof id === 'string' && predicate(id)) : [];
+
+      const nextPerf = filterIds(selObj.performance, (id) => perfMap.has(id) && !perfMap.get(id).applied);
+      const nextTweaks = filterIds(selObj.tweaks, (id) => tweakMap.has(id) && !tweakMap.get(id).applied);
+      const nextBloat = filterIds(selObj.bloat, (id) => bloatMap.get(id)?.installed);
+      const nextEdge = filterIds(selObj.edge, (id) => edgeMap.get(id)?.installed);
+      const nextSpace = filterIds(selObj.space, (id) => spaceMap.has(id) && (Number(spaceMap.get(id)?.size) || 0) > 0);
+
+      const loadedCount = nextPerf.length + nextTweaks.length + nextBloat.length + nextEdge.length + nextSpace.length;
+      if (loadedCount === 0) {
+        setPresetIoStatus('Preset loaded, but none of its items apply to this PC right now (already applied or not installed).', true);
+        return;
+      }
+
+      selected.performance = new Set(nextPerf);
+      selected.tweaks = new Set(nextTweaks);
+      selected.bloat = new Set(nextBloat);
+      selected.edge = new Set(nextEdge);
+      selected.space = new Set(nextSpace);
+      presetIntent.performance = null;
+      presetIntent.tweaks = null;
+      presetIntent.bloat = null;
+      activeHomeGoal = null;
+
+      ['performance', 'tweaks', 'bloat', 'edge', 'space'].forEach((k) => {
+        syncGroupInputsInPlace(k, [], { animate: false });
+      });
+      syncAllPresetBars();
+      syncGoalCardsUI();
+      updateSummaryUI();
+      setPresetIoStatus(`Loaded ${loadedCount} matching change${loadedCount === 1 ? '' : 's'} from ${file.name}.`);
+      openReviewDialog({ selectRecommended: false });
+    } catch (_) {
+      setPresetIoStatus('Could not read that preset file. Make sure it is valid JSON.', true);
+    }
   }
 
   async function loadSystemScan(force = false) {
@@ -3064,15 +4630,128 @@
     // Health device list tablist
     const deviceList = document.getElementById('healthDeviceList');
     const selectDevice = (devId) => {
+      const changed = devId !== activeHealthDevice;
       activeHealthDevice = devId;
       hoveredChart = null;
       hideChartOverlay(document.getElementById('tmDeviceChartHost')?.querySelector('.chart-canvas-wrap'));
       renderHealthTab();
+      if (changed && !respectReducedMotion()) {
+        const detailCard = document.getElementById('healthDeviceDetail');
+        if (detailCard) {
+          detailCard.classList.remove('is-device-swapping');
+          void detailCard.offsetWidth;
+          detailCard.classList.add('is-device-swapping');
+          setTimeout(() => detailCard.classList.remove('is-device-swapping'), 200);
+        }
+      }
     };
     initTablistKeyboardNav(deviceList, '.tm-device-item', (el) => el.dataset.device, selectDevice);
     deviceList?.addEventListener('click', (e) => {
       const btn = e.target.closest('.tm-device-item[data-device]');
       if (btn) selectDevice(btn.dataset.device);
+    });
+
+    // Quick Find (sidebar button + Ctrl+K / Cmd+K)
+    const quickFindDialog = document.getElementById('quickFindDialog');
+    const quickFindInput = document.getElementById('quickFindInput');
+    document.getElementById('btnOpenQuickFind')?.addEventListener('click', openQuickFind);
+    document.getElementById('quickFindClear')?.addEventListener('click', () => closeTopLayer(quickFindDialog));
+    quickFindInput?.addEventListener('input', (e) => renderQuickFindResults(e.target.value));
+    quickFindInput?.addEventListener('keydown', (e) => {
+      if (e.key === 'ArrowDown') {
+        const first = document.querySelector('#quickFindResults button, #quickFindResults input');
+        if (first) {
+          e.preventDefault();
+          first.focus();
+        }
+      } else if (e.key === 'Enter') {
+        const firstJump = document.querySelector('#quickFindResults [data-qf-jump]');
+        if (firstJump && quickFindInput.value.trim()) {
+          e.preventDefault();
+          firstJump.click();
+        }
+      }
+    });
+    document.getElementById('quickFindResults')?.addEventListener('keydown', (e) => {
+      if (e.key !== 'ArrowDown' && e.key !== 'ArrowUp') return;
+      const rows = Array.from(document.querySelectorAll('#quickFindResults .qf-row'));
+      const curRow = e.target.closest('.qf-row');
+      const idx = rows.indexOf(curRow);
+      if (idx === -1) return;
+      if (e.key === 'ArrowDown' && idx < rows.length - 1) {
+        const nextBtn = rows[idx + 1].querySelector('[data-qf-jump]');
+        if (nextBtn) {
+          e.preventDefault();
+          nextBtn.focus();
+        }
+      } else if (e.key === 'ArrowUp') {
+        e.preventDefault();
+        if (idx === 0) quickFindInput?.focus();
+        else rows[idx - 1].querySelector('[data-qf-jump]')?.focus();
+      }
+    });
+    document.getElementById('quickFindChips')?.addEventListener('click', (e) => {
+      const chip = e.target.closest('[data-qf-term]');
+      if (!chip || !quickFindInput) return;
+      quickFindInput.value = chip.dataset.qfTerm || '';
+      renderQuickFindResults(quickFindInput.value);
+      quickFindInput.focus();
+    });
+    quickFindDialog?.addEventListener('cancel', (e) => {
+      if (!supportsTopLayerExit()) {
+        e.preventDefault();
+        closeTopLayer(quickFindDialog);
+      }
+    });
+    document.addEventListener('keydown', (e) => {
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') {
+        e.preventDefault();
+        openQuickFind();
+      }
+    });
+
+    // Dismissible Beginner Guide Card on Home
+    const guideCard = document.getElementById('beginnerGuideCard');
+    const btnShowGuide = document.getElementById('btnShowGuide');
+    const syncGuideVisibility = (dismissed) => {
+      if (guideCard) guideCard.hidden = dismissed;
+      if (btnShowGuide) btnShowGuide.hidden = !dismissed;
+    };
+    let guideDismissed = false;
+    try {
+      guideDismissed = localStorage.getItem('winpurge-guide-dismissed') === '1';
+    } catch (_) {}
+    syncGuideVisibility(guideDismissed);
+    document.getElementById('btnDismissGuide')?.addEventListener('click', () => {
+      try { localStorage.setItem('winpurge-guide-dismissed', '1'); } catch (_) {}
+      syncGuideVisibility(true);
+    });
+    btnShowGuide?.addEventListener('click', () => {
+      try { localStorage.removeItem('winpurge-guide-dismissed'); } catch (_) {}
+      syncGuideVisibility(false);
+    });
+
+    // Home 4-Card Goal Picker
+    const goalGroup = document.getElementById('goalPickerGroup');
+    goalGroup?.addEventListener('click', (e) => {
+      const card = e.target.closest('.goal-card[data-goal]');
+      if (card) applyHomeGoal(card.dataset.goal, { animate: true });
+    });
+    initTablistKeyboardNav(goalGroup, '.goal-card[data-goal]', (el) => el.dataset.goal, (goalId) => applyHomeGoal(goalId, { animate: true }));
+
+    // Preset Mode Bars (Performance, Privacy, Apps)
+    [
+      ['perfPresetBar', 'performance'],
+      ['privacyPresetBar', 'tweaks'],
+      ['appsPresetBar', 'bloat']
+    ].forEach(([barId, groupKey]) => {
+      const bar = document.getElementById(barId);
+      if (!bar) return;
+      bar.addEventListener('click', (e) => {
+        const btn = e.target.closest('.preset-btn[data-preset]');
+        if (btn) applyPreset(groupKey, btn.dataset.preset, { animate: true });
+      });
+      initTablistKeyboardNav(bar, '.preset-btn[data-preset]', (el) => el.dataset.preset, (tier) => applyPreset(groupKey, tier, { animate: true }));
     });
 
     // Theme radios (Settings page)
@@ -3097,7 +4776,8 @@
     // Home actions
     document.getElementById('btnRescan')?.addEventListener('click', () => loadSystemScan(true));
     document.getElementById('btnOptimizeEverythingNow')?.addEventListener('click', () => {
-      openReviewDialog({ selectRecommended: true });
+      const hasExplicitSelection = activeHomeGoal !== null || getTotalSelectionStats().totalCount > 0;
+      openReviewDialog({ selectRecommended: !hasExplicitSelection });
     });
     document.getElementById('btnCustomizePerf')?.addEventListener('click', (e) => switchTab('tab-perf', { focusHeading: e.detail === 0 }));
     document.getElementById('btnCustomizeBloat')?.addEventListener('click', (e) => switchTab('tab-bloat', { focusHeading: e.detail === 0 }));
@@ -3128,27 +4808,7 @@
       if (btn?.dataset.jumpTab) switchTab(btn.dataset.jumpTab, { focusHeading: e.detail === 0 });
     });
 
-    // Customize selection helpers (NO direct execute buttons)
-    document.getElementById('btnSelectRecPerf')?.addEventListener('click', () => {
-      (scanData?.performance || []).forEach((p) => {
-        if (!p.applied && p.recommended) selected.performance.add(p.id);
-      });
-      renderPerfTab();
-      updatePendingBar();
-    });
-    document.getElementById('btnSelectUnappliedTweaks')?.addEventListener('click', () => {
-      selected.tweaks.clear();
-      (scanData?.tweaks || []).forEach((t) => {
-        if (!t.applied) selected.tweaks.add(t.id);
-      });
-      renderTweaksTab();
-      updatePendingBar();
-    });
-    document.getElementById('btnSelectAllTweaks')?.addEventListener('click', () => {
-      (scanData?.tweaks || []).forEach((t) => selected.tweaks.add(t.id));
-      renderTweaksTab();
-      updatePendingBar();
-    });
+    // Customize selection helpers (Preset Bars replace old Perf/Privacy/Apps header buttons)
     document.getElementById('bloatSearchInput')?.addEventListener('input', (e) => {
       bloatSearchQuery = e.target.value.trim();
       renderBloatTab();
@@ -3158,33 +4818,60 @@
       showInstalledOnly = e.target.checked;
       renderBloatTab();
     });
-    document.getElementById('btnSelectAllBloat')?.addEventListener('click', () => {
-      getFilteredBloatItems().forEach((b) => {
-        if (b.installed) selected.bloat.add(b.id);
-      });
-      renderBloatTab();
-      updatePendingBar();
-    });
     document.getElementById('btnSelectRecEdge')?.addEventListener('click', () => {
+      const changed = [];
       (scanData?.edge?.components || []).forEach((c) => {
-        if (c.installed && c.recommended) selected.edge.add(c.id);
+        if (c.installed && c.recommended && !selected.edge.has(c.id)) {
+          selected.edge.add(c.id);
+          changed.push(c.id);
+        }
       });
-      renderEdgeTab();
-      updatePendingBar();
+      syncGroupInputsInPlace('edge', changed, { animate: true });
+      updateSummaryUI();
     });
     document.getElementById('btnSelectAllSpace')?.addEventListener('click', () => {
+      const changed = [];
       (scanData?.space || []).forEach((s) => {
-        if ((Number(s.size) || 0) > 0) selected.space.add(s.id);
+        if ((Number(s.size) || 0) > 0 && !selected.space.has(s.id)) {
+          selected.space.add(s.id);
+          changed.push(s.id);
+        }
       });
-      renderSpaceTab();
-      updatePendingBar();
+      syncGroupInputsInPlace('space', changed, { animate: true });
+      updateSummaryUI();
     });
 
-    // Settings safety switches
+    // Settings safety switches & Preset Export/Import
     ['chkRestorePoint', 'chkShowTerminal', 'chkDryRun'].forEach((id) => {
       document.getElementById(id)?.addEventListener('change', (e) => {
         syncSwitchStateLabel(e.target);
+        updateReviewFooter();
       });
+    });
+    document.getElementById('btnQuickToggleRestore')?.addEventListener('click', () => {
+      const chk = document.getElementById('chkRestorePoint');
+      if (!chk) return;
+      chk.checked = !chk.checked;
+      syncSwitchStateLabel(chk);
+      updateReviewFooter();
+    });
+    document.getElementById('btnQuickToggleDryRun')?.addEventListener('click', () => {
+      const chk = document.getElementById('chkDryRun');
+      if (!chk) return;
+      chk.checked = !chk.checked;
+      syncSwitchStateLabel(chk);
+      updateReviewFooter();
+    });
+    document.getElementById('btnExportPreset')?.addEventListener('click', exportPresetJson);
+    const importInput = document.getElementById('importPresetInput');
+    document.getElementById('btnImportPreset')?.addEventListener('click', () => {
+      if (!importInput) return;
+      importInput.value = '';
+      importInput.click();
+    });
+    importInput?.addEventListener('change', () => {
+      const file = importInput.files?.[0];
+      if (file) importPresetFile(file);
     });
     document.getElementById('btnOpenConsole')?.addEventListener('click', openConsole);
 
@@ -3221,13 +4908,15 @@
       }
     });
 
-    // Restore defaults dialog
+    // Restore defaults dialog (from Performance header & Settings)
     const revertDialog = document.getElementById('revertConfirmDialog');
-    document.getElementById('btnRevertDefaults')?.addEventListener('click', () => {
+    const openRevertDialog = () => {
       if (!revertDialog) return;
       revertDialog.returnValue = '';
       revertDialog.showModal();
-    });
+    };
+    document.getElementById('btnRevertDefaults')?.addEventListener('click', openRevertDialog);
+    document.getElementById('btnSettingsRevertDefaults')?.addEventListener('click', openRevertDialog);
     revertDialog?.addEventListener('close', () => {
       const choice = revertDialog.returnValue;
       revertDialog.returnValue = '';

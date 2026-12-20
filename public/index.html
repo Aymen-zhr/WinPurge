@@ -33,6 +33,15 @@
         </div>
       </div>
 
+      <button class="nav-search-btn" id="btnOpenQuickFind" type="button" aria-label="Search settings and apps (Ctrl+K)" title="Search settings &amp; apps (Ctrl+K)">
+        <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <circle cx="11" cy="11" r="7" />
+          <path d="m20 20-3.5-3.5" />
+        </svg>
+        <span class="nav-text nav-search-label">Search settings &amp; apps&hellip;</span>
+        <kbd class="kbd-hint nav-text" aria-hidden="true">Ctrl K</kbd>
+      </button>
+
       <nav class="sidebar-nav" id="mainNavTabs" role="tablist" aria-orientation="vertical" aria-label="Sections">
         <div class="nav-group" role="presentation">
           <button class="nav-tab active" id="navTabHome" data-tab="tab-home" type="button" role="tab" aria-selected="true" aria-controls="tab-home" tabindex="0" title="Home" aria-label="Home">
@@ -183,20 +192,93 @@
             <p class="page-subtitle" id="sysOsLabel">Scanning system configuration...</p>
           </div>
           <div class="page-actions">
+            <button class="btn-link" id="btnShowGuide" type="button" hidden>How it works</button>
             <button class="btn btn-standard" id="btnRescan" type="button">
               <span id="btnRescanText">Rescan</span>
             </button>
           </div>
         </header>
 
+        <!-- Dismissible 3-step Beginner Reassurance Strip -->
+        <aside class="guide-card" id="beginnerGuideCard" aria-label="New to PC optimization">
+          <div class="guide-head">
+            <span class="guide-heading">New to PC optimization?</span>
+            <button class="btn-icon-dismiss" id="btnDismissGuide" type="button" aria-label="Dismiss guide" title="Dismiss">
+              <svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" aria-hidden="true">
+                <path d="m4 4 8 8M12 4l-8 8" />
+              </svg>
+            </button>
+          </div>
+          <ol class="guide-steps">
+            <li class="guide-step">
+              <span class="guide-step-num" aria-hidden="true">1</span>
+              <div class="guide-step-copy">
+                <span class="guide-step-title">Pick a mode</span>
+                <span class="guide-step-desc">Choose Balanced, Gaming, Privacy, or customize any section.</span>
+              </div>
+            </li>
+            <li class="guide-step">
+              <span class="guide-step-num" aria-hidden="true">2</span>
+              <div class="guide-step-copy">
+                <span class="guide-step-title">Review in plain English</span>
+                <span class="guide-step-desc">Nothing runs automatically. You approve every change first.</span>
+              </div>
+            </li>
+            <li class="guide-step">
+              <span class="guide-step-num" aria-hidden="true">3</span>
+              <div class="guide-step-copy">
+                <span class="guide-step-title">Easy to undo</span>
+                <span class="guide-step-desc">Creates a Windows Restore Point first, plus 1-click Restore Defaults.</span>
+              </div>
+            </li>
+          </ol>
+        </aside>
+
         <!-- Status Hero -->
         <div class="status-hero">
           <div class="status-hero-copy">
             <div class="status-hero-title" id="homeStatusTitle">Checking your PC</div>
             <p class="status-hero-desc" id="homeStatusDesc">Scanning settings, apps, caches, and hardware configuration.</p>
+            <div class="impact-row" id="homeImpactStrip" aria-label="Estimated impact preview">
+              <span class="impact-pill">Space to free: <strong id="homeImpactSpace">0 MB</strong></span>
+              <span class="impact-pill">Est. RAM saved: <strong id="homeImpactRam">0 MB</strong></span>
+              <span class="impact-pill">Score: <strong id="homeImpactScore">--</strong></span>
+            </div>
           </div>
-          <button class="btn btn-primary" id="btnOptimizeEverythingNow" type="button">Optimize&hellip;</button>
+          <button class="btn btn-primary" id="btnOptimizeEverythingNow" type="button">Review &amp; Optimize&hellip;</button>
         </div>
+
+        <!-- 4-Card Beginner Goal Picker -->
+        <section class="group-section" aria-labelledby="goalPickerTitle">
+          <h3 class="group-title" id="goalPickerTitle">Choose how to optimize</h3>
+          <div class="goal-grid" id="goalPickerGroup" role="radiogroup" aria-label="Optimization goal">
+            <button type="button" class="goal-card" role="radio" aria-checked="false" data-goal="balanced">
+              <span class="goal-card-top">
+                <span class="goal-title">Balanced</span>
+                <span class="goal-tag">Recommended</span>
+              </span>
+              <span class="goal-desc">Safe speedups, stops ads &amp; tracking, cleans temp caches.</span>
+            </button>
+            <button type="button" class="goal-card" role="radio" aria-checked="false" data-goal="gaming">
+              <span class="goal-card-top">
+                <span class="goal-title">Gaming Boost</span>
+              </span>
+              <span class="goal-desc">Max FPS, lower input/network latency, frees background RAM &amp; caches.</span>
+            </button>
+            <button type="button" class="goal-card" role="radio" aria-checked="false" data-goal="privacy">
+              <span class="goal-card-top">
+                <span class="goal-title">Privacy &amp; No AI</span>
+              </span>
+              <span class="goal-desc">Turns off Recall, Copilot, telemetry, Start ads &amp; Bing web search.</span>
+            </button>
+            <button type="button" class="goal-card" role="radio" aria-checked="false" data-goal="cleanup">
+              <span class="goal-card-top">
+                <span class="goal-title">Disk Cleanup Only</span>
+              </span>
+              <span class="goal-desc">Frees gigabytes of leftover caches &amp; temp files without changing settings.</span>
+            </button>
+          </div>
+        </section>
 
         <!-- What Optimize will do -->
         <section class="group-section" aria-labelledby="homeAreasTitle">
@@ -466,9 +548,26 @@
           </div>
           <div class="page-actions">
             <button class="btn btn-standard" id="btnRevertDefaults" type="button">Restore defaults</button>
-            <button class="btn btn-standard" id="btnSelectRecPerf" type="button">Select recommended</button>
           </div>
         </header>
+
+        <div class="preset-bar-wrap">
+          <div class="preset-bar-controls">
+            <div class="preset-bar" id="perfPresetBar" role="radiogroup" aria-label="Performance preset mode">
+              <button type="button" class="preset-btn" role="radio" aria-checked="false" data-preset="safe">Safe</button>
+              <button type="button" class="preset-btn" role="radio" aria-checked="false" data-preset="recommended">Recommended</button>
+              <button type="button" class="preset-btn" role="radio" aria-checked="false" data-preset="gaming">Gaming</button>
+              <button type="button" class="preset-btn" role="radio" aria-checked="false" data-preset="advanced">Advanced</button>
+              <button type="button" class="preset-btn" role="radio" aria-checked="false" data-preset="off">Off</button>
+            </div>
+            <span class="preset-custom-pill" id="perfPresetCustom" hidden>Custom</span>
+          </div>
+          <span class="preset-summary" id="perfPresetSummary">Select a mode to auto-pick settings</span>
+        </div>
+
+        <div class="preset-note" id="perfAdvancedNote" hidden role="note">
+          Advanced includes troubleshooting switches (MPO &amp; Fullscreen Optimizations). Expand any item with &ldquo;Heads up&rdquo; before applying.
+        </div>
 
         <div id="perfCardsContainer"></div>
       </section>
@@ -478,13 +577,22 @@
         <header class="page-header">
           <div class="page-header-copy">
             <h2 class="page-title" tabindex="-1">Privacy</h2>
-            <p class="page-subtitle">Recall, Copilot, telemetry, and Explorer defaults.</p>
-          </div>
-          <div class="page-actions">
-            <button class="btn btn-standard" id="btnSelectUnappliedTweaks" type="button">Select unapplied</button>
-            <button class="btn btn-standard" id="btnSelectAllTweaks" type="button">Select all</button>
+            <p class="page-subtitle">Stop Windows ads, tracking, Recall AI snapshots, and Copilot clutter.</p>
           </div>
         </header>
+
+        <div class="preset-bar-wrap">
+          <div class="preset-bar-controls">
+            <div class="preset-bar" id="privacyPresetBar" role="radiogroup" aria-label="Privacy preset mode">
+              <button type="button" class="preset-btn" role="radio" aria-checked="false" data-preset="basic">Basic (No Ads)</button>
+              <button type="button" class="preset-btn" role="radio" aria-checked="false" data-preset="recommended">Recommended</button>
+              <button type="button" class="preset-btn" role="radio" aria-checked="false" data-preset="advanced">Advanced (Strict)</button>
+              <button type="button" class="preset-btn" role="radio" aria-checked="false" data-preset="off">Off</button>
+            </div>
+            <span class="preset-custom-pill" id="privacyPresetCustom" hidden>Custom</span>
+          </div>
+          <span class="preset-summary" id="privacyPresetSummary">Select a mode to auto-pick settings</span>
+        </div>
 
         <div class="card-stack" id="tweaksCardsContainer"></div>
       </section>
@@ -494,12 +602,25 @@
         <header class="page-header">
           <div class="page-header-copy">
             <h2 class="page-title" tabindex="-1">Apps</h2>
-            <p class="page-subtitle">Preinstalled Windows apps you can uninstall and deprovision.</p>
-          </div>
-          <div class="page-actions">
-            <button class="btn btn-standard" id="btnSelectAllBloat" type="button">Select all</button>
+            <p class="page-subtitle">Preinstalled Windows apps you can safely uninstall and keep removed.</p>
           </div>
         </header>
+
+        <div class="preset-bar-wrap">
+          <div class="preset-bar-controls">
+            <div class="preset-bar" id="appsPresetBar" role="radiogroup" aria-label="Apps preset mode">
+              <button type="button" class="preset-btn" role="radio" aria-checked="false" data-preset="recommended">Recommended (Safe Junk)</button>
+              <button type="button" class="preset-btn" role="radio" aria-checked="false" data-preset="advanced">Advanced (All Bloat)</button>
+              <button type="button" class="preset-btn" role="radio" aria-checked="false" data-preset="off">Off</button>
+            </div>
+            <span class="preset-custom-pill" id="appsPresetCustom" hidden>Custom</span>
+          </div>
+          <span class="preset-summary" id="appsPresetSummary">Select a mode to auto-pick apps</span>
+        </div>
+
+        <div class="preset-note" id="appsAdvancedNote" hidden role="note">
+          Includes Xbox Game Bar overlays; untick Xbox items if you play PC Game Pass games.
+        </div>
 
         <div class="toolbar-row">
           <search class="toolbar-search">
@@ -639,6 +760,51 @@
           </div>
         </section>
 
+        <section class="group-section" aria-labelledby="settingsPresetsTitle">
+          <h3 class="group-title" id="settingsPresetsTitle">Presets &amp; recovery</h3>
+          <div class="card-stack">
+            <div class="settings-card settings-row">
+              <svg class="area-icon" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" />
+                <polyline points="7 10 12 15 17 10" />
+                <line x1="12" y1="15" x2="12" y2="3" />
+              </svg>
+              <div class="settings-row-copy">
+                <div class="settings-row-title">Export my selection</div>
+                <div class="settings-row-desc">Save your current choices to winpurge-preset.json to reuse on another PC.</div>
+              </div>
+              <button class="btn btn-standard" id="btnExportPreset" type="button">Export .json</button>
+            </div>
+
+            <div class="settings-card settings-row">
+              <svg class="area-icon" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" />
+                <polyline points="17 8 12 3 7 8" />
+                <line x1="12" y1="3" x2="12" y2="15" />
+              </svg>
+              <div class="settings-row-copy">
+                <div class="settings-row-title">Import preset</div>
+                <div class="settings-row-desc">Load a saved preset file, select matching items, and review before applying.</div>
+              </div>
+              <button class="btn btn-standard" id="btnImportPreset" type="button">Import .json</button>
+              <input type="file" id="importPresetInput" accept=".json,application/json" hidden />
+            </div>
+
+            <div class="settings-card settings-row">
+              <svg class="area-icon" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <path d="M3 12a9 9 0 1 0 3-6.7L3 8" />
+                <path d="M3 3v5h5" />
+              </svg>
+              <div class="settings-row-copy">
+                <div class="settings-row-title">Restore Windows defaults</div>
+                <div class="settings-row-desc">Undo performance tuning and restore standard Windows power, memory, and network settings.</div>
+              </div>
+              <button class="btn btn-standard" id="btnSettingsRevertDefaults" type="button">Restore defaults</button>
+            </div>
+          </div>
+          <p class="preset-io-status" id="presetIoStatus" hidden role="status" aria-live="polite"></p>
+        </section>
+
         <section class="group-section" aria-labelledby="settingsActivityTitle">
           <h3 class="group-title" id="settingsActivityTitle">Activity</h3>
           <div class="card-stack">
@@ -665,7 +831,7 @@
               <img src="/logo.png" alt="" width="20" height="20" class="brand-logo" />
               <div class="settings-row-copy">
                 <div class="settings-row-title">WinPurge</div>
-                <div class="settings-row-desc" id="settingsAboutMeta">Version 2.0 &middot; Checking privileges</div>
+                <div class="settings-row-desc" id="settingsAboutMeta">Version 3.0 &middot; Checking privileges</div>
               </div>
               <button class="btn-link" id="btnSettingsElevate" type="button" hidden>Run as administrator</button>
             </div>
@@ -695,6 +861,30 @@
     <div class="dialog-head">
       <h2 id="reviewDialogTitle" tabindex="-1">Review changes</h2>
       <p class="dialog-lead" id="reviewDialogSubtitle">These changes will be applied to this PC. A restore point is created first.</p>
+      <div class="review-impact-grid" id="reviewImpactBar" aria-label="Before and after impact preview">
+        <div class="review-impact-item">
+          <span class="review-impact-label">Space to free</span>
+          <span class="review-impact-value" id="revImpactSpace">0 MB</span>
+        </div>
+        <div class="review-impact-item">
+          <span class="review-impact-label">Est. RAM saved</span>
+          <span class="review-impact-value" id="revImpactRam">0 MB</span>
+        </div>
+        <div class="review-impact-item">
+          <span class="review-impact-label">Score</span>
+          <span class="review-impact-value" id="revImpactScore">--</span>
+        </div>
+        <div class="review-impact-item review-impact-safety">
+          <span class="review-impact-label">Safety</span>
+          <span class="review-safety-line">
+            <span class="review-impact-value" id="revImpactSafety">Restore point on</span>
+            <span class="review-safety-toggles">
+              <button type="button" class="btn-link-sm" id="btnQuickToggleRestore">Turn off</button>
+              <button type="button" class="btn-link-sm" id="btnQuickToggleDryRun">Dry run</button>
+            </span>
+          </span>
+        </div>
+      </div>
     </div>
 
     <div class="review-dialog-body" id="reviewDialogBody"></div>
@@ -706,6 +896,36 @@
         <button type="button" class="btn btn-primary" id="btnConfirmApply" disabled>Apply 0 changes</button>
       </div>
     </div>
+  </dialog>
+
+  <!-- Quick Find Command Palette (Ctrl+K) -->
+  <dialog id="quickFindDialog" class="content-dialog quick-find-dialog" closedby="any" aria-labelledby="quickFindTitle">
+    <div class="qf-head">
+      <h2 class="sr-only" id="quickFindTitle">Quick find</h2>
+      <div class="qf-input-wrap">
+        <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <circle cx="11" cy="11" r="7" />
+          <path d="m20 20-3.5-3.5" />
+        </svg>
+        <input type="search" id="quickFindInput" class="qf-input" placeholder="Search settings, apps, or problems (fps, ads, ai, ram, space)&hellip;" autocomplete="off" spellcheck="false" />
+        <button type="button" class="btn-icon-dismiss" id="quickFindClear" aria-label="Close Quick Find" title="Close (Esc)">
+          <svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" aria-hidden="true">
+            <path d="m4 4 8 8M12 4l-8 8" />
+          </svg>
+        </button>
+      </div>
+      <div class="qf-chips" id="quickFindChips" aria-label="Suggested searches">
+        <button type="button" class="qf-chip" data-qf-term="fps">fps</button>
+        <button type="button" class="qf-chip" data-qf-term="ads">ads</button>
+        <button type="button" class="qf-chip" data-qf-term="ai">ai</button>
+        <button type="button" class="qf-chip" data-qf-term="ram">ram</button>
+        <button type="button" class="qf-chip" data-qf-term="space">space</button>
+        <button type="button" class="qf-chip" data-qf-term="mouse">mouse</button>
+        <button type="button" class="qf-chip" data-qf-term="right click">right click</button>
+      </div>
+    </div>
+    <div class="qf-results" id="quickFindResults" role="listbox" aria-label="Search results"></div>
+    <div class="qf-empty" id="quickFindEmpty" hidden>No matching settings, apps, or pages found.</div>
   </dialog>
 
   <!-- Activity Log ContentDialog -->
