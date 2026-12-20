@@ -1758,6 +1758,10 @@
       barEl.removeAttribute('data-closing');
     }
     barEl.hidden = true;
+    if (canTransitionDisplay() && !respectReducedMotion()) {
+      await waitForAnimationsWithTimeout(barEl, { subtree: false, timeoutMs: 240 });
+      if (exitSeq !== dockExitSeq || !barEl.hidden) return;
+    }
     if (typeof onHidden === 'function') {
       onHidden();
     }
