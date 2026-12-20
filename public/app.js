@@ -777,6 +777,10 @@
       input.setAttribute('role', 'switch');
       input.setAttribute('aria-checked', String(Boolean(input.checked)));
     }
+    const isApplied = input.dataset.applied === 'true';
+    const nextText = isApplied
+      ? (input.checked ? 'Re-apply' : 'Active')
+      : (input.checked ? 'On' : 'Off');
     const labelMap = {
       chkHealthLive: 'lblHealthLiveState',
       chkShowInstalledOnly: 'lblInstalledOnlyState',
@@ -787,12 +791,22 @@
     const labelId = labelMap[input.id];
     if (labelId) {
       const lbl = document.getElementById(labelId);
-      if (lbl) lbl.textContent = input.checked ? 'On' : 'Off';
+      if (lbl) lbl.textContent = nextText;
     }
     const siblingState = input.closest('.switch-control')?.querySelector('.switch-state');
     if (siblingState) {
-      siblingState.textContent = input.checked ? 'On' : 'Off';
+      siblingState.textContent = nextText;
     }
+  }
+
+  function formatClockGHz(mhz) {
+    const n = Number(mhz);
+    if (!Number.isFinite(n) || n <= 0) return '--';
+    return `${(n / 1000).toFixed(2)} GHz`;
+  }
+
+  function escapeRegExp(str) {
+    return String(str || '').replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
   }
 
   function syncAllStaticSwitches() {
@@ -1777,20 +1791,28 @@
     const sizeEl = document.getElementById('dockSummarySize');
     const btnExec = document.getElementById('btnExecuteAll');
     const btnExecText = document.getElementById('btnExecuteText');
+    const btnHomeClear = document.getElementById('btnHomeClearQueue');
 
+    if (btnHomeClear) btnHomeClear.hidden = totalCount === 0;
     if (btnExec) btnExec.disabled = totalCount === 0;
     if (btnExecText) btnExecText.textContent = 'Review\u2026';
 
     const resetCopy = () => {
-      if (countEl) countEl.textContent = '0 changes selected';
+      if (countEl) {
+        countEl.textContent = '0 changes selected';
+        counterState.set(countEl, { value: 0, rafId: 0 });
+      }
       if (sepEl) sepEl.hidden = true;
       if (sizeEl) {
         sizeEl.hidden = true;
         sizeEl.textContent = '';
+        counterState.set(sizeEl, { value: 0, rafId: 0 });
       }
     };
 
-    if (totalCount > 0) {
+    const shouldShowDock = totalCount > 0 && activeTabId !== 'tab-home' && activeTabId !== 'tab-health';
+
+    if (shouldShowDock) {
       if (countEl) {
         animateCounter(countEl, totalCount, {
           format: (v) => {
@@ -1815,10 +1837,13 @@
       }
       showPendingBar(dockEl);
     } else if (dockEl) {
-      if (countEl) counterState.set(countEl, { value: 0, rafId: 0 });
-      if (sizeEl) counterState.set(sizeEl, { value: 0, rafId: 0 });
-      if (dockEl.hidden) resetCopy();
-      else hidePendingBar(dockEl, resetCopy);
+      if (dockEl.hidden) {
+        if (totalCount === 0) resetCopy();
+      } else {
+        hidePendingBar(dockEl, () => {
+          if (getTotalSelectionStats().totalCount === 0) resetCopy();
+        });
+      }
     }
   }
 
@@ -1839,6 +1864,7 @@
     const mainPane = document.getElementById('mainPane');
     if (mainPane) mainPane.scrollTop = 0;
     if (tabId === 'tab-health') renderHealthTab();
+    updatePendingBar();
     syncHealthStream();
   }
 
@@ -1892,12 +1918,13 @@
       if (currentIdx === -1) return;
 
       const isVertical = tablistEl.getAttribute('aria-orientation') === 'vertical';
+      const isRadioGroup = tablistEl.getAttribute('role') === 'radiogroup';
       const nextKey = isVertical ? 'ArrowDown' : 'ArrowRight';
       const prevKey = isVertical ? 'ArrowUp' : 'ArrowLeft';
 
       let nextIdx = -1;
-      if (e.key === nextKey) nextIdx = (currentIdx + 1) % tabs.length;
-      else if (e.key === prevKey) nextIdx = (currentIdx - 1 + tabs.length) % tabs.length;
+      if (e.key === nextKey || (isRadioGroup && e.key === 'ArrowDown')) nextIdx = (currentIdx + 1) % tabs.length;
+      else if (e.key === prevKey || (isRadioGroup && e.key === 'ArrowUp')) nextIdx = (currentIdx - 1 + tabs.length) % tabs.length;
       else if (e.key === 'Home') nextIdx = 0;
       else if (e.key === 'End') nextIdx = tabs.length - 1;
       else return;
@@ -2085,7 +2112,7 @@
     const ovCpuVal = document.getElementById('ovCpuVal');
     const ovCpuSub = document.getElementById('ovCpuSub');
     if (ovCpuVal) ovCpuVal.textContent = `${cpuLoad}%`;
-    if (ovCpuSub) ovCpuSub.textContent = cpuClock ? `${cpuClock} MHz` : `${hw.cpu?.cores || '--'} cores`;
+    if (ovCpuSub) ovCpuSub.textContent = cpuClock ? formatClockGHz(cpuClock) : `${hw.cpu?.cores || '--'} cores`;
     setStatBar(document.getElementById('ovCpuBar'), cpuLoad, cpuLoad >= 85);
 
     const ramRatioText = document.getElementById('ramRatioText');
@@ -2111,7 +2138,7 @@
     if (ovGpuSub) {
       ovGpuSub.textContent = gpuMetrics.tempC !== null && gpuMetrics.loadPct !== null
         ? `${Math.round(gpuMetrics.loadPct)}% load`
-        : (gpuMetrics.isPdh ? 'Windows PDH' : 'WDDM');
+        : (gpuMetrics.isPdh ? 'Live sensors' : 'Windows graphics');
     }
     setStatBar(document.getElementById('ovGpuBar'), gpuBarPct, gpuBarPct >= 85);
 
@@ -2123,21 +2150,28 @@
     }
     setStatBar(document.getElementById('healthBarScore'), overallHealthScore, overallHealthScore < 60);
 
-    // Recommended plan counts (drives Home Status hero + area rows + nav counts)
+    // Recommended plan counts (unified with Balanced goal & PRIVACY_PRESET_RECOMMENDED)
     const recPerf = (scanData.performance || []).filter((p) => p.recommended && !p.applied);
     const totalTweaks = (scanData.tweaks || []).length;
     const appliedTweaks = (scanData.tweaks || []).filter((t) => t.applied).length;
-    const recTweaks = (scanData.tweaks || []).filter((t) => t.recommended !== false && !t.applied);
+    const recPrivacySet = new Set(PRIVACY_PRESET_RECOMMENDED);
+    const recTweaks = (scanData.tweaks || []).filter((t) => recPrivacySet.has(t.id) && !t.applied);
     const bloatInstalled = (scanData.bloat || []).filter((b) => b.installed);
-    const recBloat = bloatInstalled.filter((b) => b.recommended);
+    const recBloat = bloatInstalled.filter((b) => b.recommended && !b.id.startsWith('xbox-') && b.id !== 'win-camera');
     const recBloatBytes = recBloat.reduce((sum, b) => sum + (Number(b.size) || 0), 0);
     const spaceItems = (scanData.space || []).filter((s) => (Number(s.size) || 0) > 0);
     const recSpace = spaceItems.filter((s) => s.recommended);
     const recSpaceBytes = recSpace.reduce((sum, s) => sum + (Number(s.size) || 0), 0);
     const spaceTotalBytes = spaceItems.reduce((sum, s) => sum + (Number(s.size) || 0), 0);
     const edgeInstalled = (scanData.edge?.components || []).filter((c) => c.installed);
-    const recEdge = edgeInstalled.filter((c) => c.recommended);
+    const recEdge = edgeInstalled.filter((c) => c.recommended && c.id !== 'edge-webview2');
     const recEdgeBytes = recEdge.reduce((sum, c) => sum + (Number(c.size) || 0), 0);
+
+    const btnSpaceToggle = document.getElementById('btnSelectAllSpace');
+    if (btnSpaceToggle) {
+      const allSpaceSelected = spaceItems.length > 0 && spaceItems.every((s) => selected.space.has(s.id));
+      btnSpaceToggle.textContent = allSpaceSelected ? 'Deselect all' : 'Select all';
+    }
 
     const recCount = recPerf.length + recTweaks.length + recBloat.length + recSpace.length + recEdge.length;
     const recBytes = recBloatBytes + recSpaceBytes + recEdgeBytes;
@@ -2346,11 +2380,15 @@
       ? `<span class="${sizeStrong ? 'row-size' : 'row-size-caption'}">${escapeHtml(sizeLabel)}</span>`
       : '';
 
+    const isApplied = Boolean(item.applied) && (groupKey === 'performance' || groupKey === 'tweaks');
+    const switchStateText = isApplied
+      ? (isChecked ? 'Re-apply' : 'Active')
+      : (isChecked ? 'On' : 'Off');
     const controlMarkup = controlType === 'checkbox'
       ? `<input type="checkbox" class="fluent-checkbox" ${isChecked ? 'checked' : ''} aria-label="Select ${escapeHtml(meta.title)}" />`
-      : `<label class="switch-control" aria-label="Select ${escapeHtml(meta.title)}">
-           <span class="switch-state">${isChecked ? 'On' : 'Off'}</span>
-           <input type="checkbox" switch ${isChecked ? 'checked' : ''} />
+      : `<label class="switch-control">
+           <span class="switch-state" aria-hidden="true">${switchStateText}</span>
+           <input type="checkbox" switch data-applied="${isApplied}" ${isChecked ? 'checked' : ''} aria-label="Select ${escapeHtml(meta.title)}" />
          </label>`;
 
     const expanderBtnMarkup = hasExtraDetails
@@ -2740,10 +2778,11 @@
     if (dlg && !dlg.open) dlg.showModal();
   }
 
-  function showHomeResultBanner(text) {
+  function showHomeResultBanner(text, tone = 'ok') {
     const bar = document.getElementById('homeResultBanner');
     const txt = document.getElementById('homeResultText');
     if (!bar || !txt) return;
+    bar.className = `info-bar${tone === 'error' ? ' is-error' : (tone === 'warn' ? ' is-warn' : '')}`;
     txt.textContent = text;
     bar.hidden = false;
   }
@@ -3431,30 +3470,36 @@
 
   function patchDiagList(diagEl, diagItems) {
     if (!diagEl) return;
-    if (diagEl.children.length !== diagItems.length || !diagEl.querySelector('.diag-row')) {
-      diagEl.innerHTML = diagItems.map((d) => {
-        const iconSvg = d.tone === 'danger' ? DIAG_DANGER_SVG : (d.tone === 'warn' ? DIAG_WARN_SVG : DIAG_OK_SVG);
-        const actionMarkup = d.jumpTab
-          ? `<button class="btn-link" type="button" data-jump-tab="${escapeHtml(d.jumpTab)}">${escapeHtml(d.jumpLabel)}</button>`
-          : `<span class="diag-status${d.tone === 'ok' ? '' : ` tone-${d.tone}`}">${escapeHtml(d.jumpLabel)}</span>`;
-        return `
-          <div class="diag-row">
-            <div class="diag-main">
-              ${iconSvg}
-              <div>
-                <div class="diag-title">${escapeHtml(d.title)}</div>
-                <div class="diag-detail">${escapeHtml(d.detail)}</div>
-              </div>
+    const renderItemHtml = (d) => {
+      const iconSvg = d.tone === 'danger' ? DIAG_DANGER_SVG : (d.tone === 'warn' ? DIAG_WARN_SVG : DIAG_OK_SVG);
+      const actionMarkup = d.jumpTab
+        ? `<button class="btn-link" type="button" data-jump-tab="${escapeHtml(d.jumpTab)}">${escapeHtml(d.jumpLabel)}</button>`
+        : `<span class="diag-status${d.tone === 'ok' ? '' : ` tone-${d.tone}`}">${escapeHtml(d.jumpLabel)}</span>`;
+      return `
+        <div class="diag-row" data-sig="${escapeHtml(`${d.tone}|${d.jumpTab || ''}|${d.jumpLabel}`)}">
+          <div class="diag-main">
+            ${iconSvg}
+            <div>
+              <div class="diag-title">${escapeHtml(d.title)}</div>
+              <div class="diag-detail">${escapeHtml(d.detail)}</div>
             </div>
-            <div class="diag-actions">${actionMarkup}</div>
           </div>
-        `;
-      }).join('');
+          <div class="diag-actions">${actionMarkup}</div>
+        </div>
+      `;
+    };
+    if (diagEl.children.length !== diagItems.length || !diagEl.querySelector('.diag-row')) {
+      diagEl.innerHTML = diagItems.map(renderItemHtml).join('');
       return;
     }
     for (let i = 0; i < diagItems.length; i++) {
       const d = diagItems[i];
       const row = diagEl.children[i];
+      const sig = `${d.tone}|${d.jumpTab || ''}|${d.jumpLabel}`;
+      if (row.dataset.sig !== sig) {
+        row.outerHTML = renderItemHtml(d);
+        continue;
+      }
       const titleEl = row.querySelector('.diag-title');
       const detailEl = row.querySelector('.diag-detail');
       if (titleEl && titleEl.textContent !== d.title) titleEl.textContent = d.title;
@@ -3530,8 +3575,15 @@
     const bat = h.battery || hw.battery || null;
     const hasBattery = Boolean(hw.hasBattery || bat?.present || typeof (bat?.pct ?? bat?.chargePct) === 'number');
 
+    const cpuClockNum = Number(h.cpu?.clockMHz || hw.cpu?.maxClockMHz || h.cpu?.maxClockMHz) || 0;
+    const cpuMaxClockNum = Number(h.cpu?.maxClockMHz || hw.cpu?.maxClockMHz) || 0;
+    const cpuClockText = cpuClockNum > 0 ? formatClockGHz(cpuClockNum) : '--';
+    const cpuSpeedPair = cpuClockNum > 0 && cpuMaxClockNum > 0 && Math.abs(cpuClockNum - cpuMaxClockNum) >= 50
+      ? `${formatClockGHz(cpuClockNum)} / ${formatClockGHz(cpuMaxClockNum)}`
+      : cpuClockText;
+
     const devices = [
-      { id: 'cpu', name: 'CPU', stat: `${cpuLoad}%  ${cpuClock} MHz`, series: healthHistory.cpu, maxVal: 100 },
+      { id: 'cpu', name: 'CPU', stat: `${cpuLoad}%  ${cpuClockText}`, series: healthHistory.cpu, maxVal: 100 },
       { id: 'memory', name: 'Memory', stat: `${(memUsed / 1024).toFixed(1)}/${(memTotal / 1024).toFixed(1)} GB (${memUsedPct}%)`, series: healthHistory.ram, maxVal: 100 },
       { id: 'disk', name: 'Disk (C:)', stat: `${st.activePct ?? 0}%  ${formatRateMBps(st.readMBps)}`, series: healthHistory.diskRead, maxVal: diskMaxVal },
       { id: 'network', name: 'Network', stat: `\u2193 ${formatRateKBps(rxKBps)}`, series: healthHistory.netRx, maxVal: netMaxVal },
@@ -3574,7 +3626,7 @@
       if (titleEl) titleEl.textContent = 'CPU';
       if (modelEl) modelEl.textContent = ctx.cpuShort;
       if (primEl) primEl.textContent = `${cpuLoad}%`;
-      if (secEl) secEl.textContent = `${cpuClock} MHz`;
+      if (secEl) secEl.textContent = cpuClockText;
       patchInteractiveChart(chartHost, 'cpu', healthHistory.cpu, {
         maxVal: 100,
         primaryLabel: 'CPU',
@@ -3587,13 +3639,13 @@
       renderPerCoreMatrix(h.cpu?.perCorePct);
       patchMetaGrid(statsGrid, [
         ['Utilization', `${cpuLoad}%`],
-        ['Speed', `${cpuClock} / ${cpuMaxClock} MHz`],
+        ['Speed', cpuSpeedPair],
         ['Processes', `${h.cpu?.processCount || sys.processCount || '--'}`],
         ['Uptime', formatUptime(h.cpu?.uptimeMinutes)],
         ['Cores', `${cpuCores}`],
         ['Logical processors', `${cpuThreads}`],
         ['Power plan', h.os?.powerPlan || sys.powerPlan || 'Balanced'],
-        ['Base / boost', cpuMaxClock !== '--' ? `${cpuMaxClock} MHz` : '--']
+        ['Base / boost', cpuMaxClockNum > 0 ? formatClockGHz(cpuMaxClockNum) : '--']
       ]);
     } else if (activeHealthDevice === 'memory') {
       if (titleEl) titleEl.textContent = 'Memory';
@@ -3680,7 +3732,7 @@
       if (secEl) {
         secEl.textContent = gpuMetrics.tempC !== null && gpuMetrics.loadPct !== null
           ? `${Math.round(gpuMetrics.loadPct)}% load`
-          : (gpuMetrics.isPdh ? 'Windows PDH' : 'WDDM');
+          : (gpuMetrics.isPdh ? 'Live sensors' : 'Windows graphics');
       }
       patchInteractiveChart(chartHost, 'gpu', useTempPrimary ? healthHistory.gpuTemp : healthHistory.gpuLoad, {
         maxVal: 100,
@@ -3691,17 +3743,22 @@
         formatSecondaryValue: (v) => `${Math.round(v)}%`,
         formatAxis: (v) => `${Math.round(v)}${useTempPrimary ? '\u00b0' : '%'}`,
         ariaLabel: 'GPU temperature and utilization history',
-        emptyText: 'WDDM active — live GPU utilization sensors unavailable',
+        emptyText: 'Windows graphics active — live GPU utilization sensors unavailable',
         footerLeft: (stats) => stats
           ? (useTempPrimary ? `Min ${Math.round(stats.minV)}\u00b0C \u00b7 Avg ${Math.round(stats.avgV)}\u00b0C \u00b7 Peak ${Math.round(stats.maxV)}\u00b0C` : `Avg ${Math.round(stats.avgV)}% \u00b7 Peak ${Math.round(stats.maxV)}%`)
           : 'No sensor history',
         footerRight: useTempPrimary ? 'Solid: Temp \u00b7 Dashed: Load' : '60 seconds'
       });
       renderGpuVramBar(gpuMetrics, hw.gpu);
+      const gpuPowerWatts = typeof gpu.powerWatts === 'number'
+        ? gpu.powerWatts
+        : (typeof gpu.powerDrawW === 'number' ? gpu.powerDrawW : null);
       patchMetaGrid(statsGrid, [
         ['Temperature', gpuMetrics.tempC !== null ? `${gpuMetrics.tempC.toFixed(1)}\u00b0C` : '--'],
         ['Utilization', gpuMetrics.loadPct !== null ? `${Math.round(gpuMetrics.loadPct)}%` : '--'],
-        ['Power', gpu.powerDrawW !== undefined && gpu.powerDrawW !== null ? `${gpu.powerDrawW}W` : (hw.gpu?.supportsHags ? 'HAGS ready' : '--')],
+        gpuPowerWatts !== null
+          ? ['Power', `${gpuPowerWatts}W`]
+          : ['Scheduling', hw.gpu?.supportsHags ? 'Hardware (HAGS)' : 'Standard'],
         ['Driver', gpu.driverVersion || hw.gpu?.driverVersion || '--']
       ]);
     } else if (activeHealthDevice === 'battery' && bat) {
@@ -3728,11 +3785,12 @@
       ]);
     }
 
-    // Diagnostics list
+    // Diagnostics list (unified recommended privacy & app counts)
     const unappliedPerf = (scanData.performance || []).filter((p) => p.recommended && !p.applied).length;
-    const unappliedTweaks = (scanData.tweaks || []).filter((t) => t.recommended !== false && !t.applied).length;
-    const recEdgeCount = (scanData.edge?.components || []).filter((c) => c.recommended && c.installed).length;
-    const recBloatCount = (scanData.bloat || []).filter((b) => b.recommended && b.installed).length;
+    const recPrivacySet = new Set(PRIVACY_PRESET_RECOMMENDED);
+    const unappliedTweaks = (scanData.tweaks || []).filter((t) => recPrivacySet.has(t.id) && !t.applied).length;
+    const recEdgeCount = (scanData.edge?.components || []).filter((c) => c.recommended && c.installed && c.id !== 'edge-webview2').length;
+    const recBloatCount = (scanData.bloat || []).filter((b) => b.recommended && b.installed && !b.id.startsWith('xbox-') && b.id !== 'win-camera').length;
 
     const vbsStatus = h.os?.vbsStatus ?? hw.os?.vbsStatus;
     const vbsLabel = h.os?.vbsLabel || hw.os?.vbsLabel || '';
@@ -4135,6 +4193,10 @@
           metaLabel: `${groupLabel}${meta.statusLabel ? ` \u00b7 ${meta.statusLabel}` : ''}${sizePart}`,
           isWarn: meta.statusKind === 'warn',
           controlType,
+          isApplied: Boolean(item.applied) && (groupKey === 'performance' || groupKey === 'tweaks'),
+          titleLower: meta.title.toLowerCase(),
+          subtitleLower: meta.subtitle.toLowerCase(),
+          keywordsLower: meta.keywords.map((k) => k.toLowerCase()),
           searchText: [
             meta.title,
             meta.subtitle,
@@ -4160,9 +4222,70 @@
     return entries;
   }
 
-  function jumpToItemInTab(tabId, itemId) {
+  function getQuickFindMatches(queryRaw = '') {
+    const q = String(queryRaw || '').trim().toLowerCase();
+    const tokens = q ? q.split(/\s+/).filter(Boolean) : [];
+    const entries = buildQuickFindEntries();
+
+    if (!tokens.length) {
+      const featuredIds = new Set(['perf-hags', 'perf-svchost', 'tweak-recall', 'tweak-consumer-ads', 'tweak-classic-menu', 'perf-mouse-raw']);
+      const pages = entries.filter((e) => e.kind === 'page');
+      const featured = entries.filter((e) => e.kind === 'item' && featuredIds.has(e.id));
+      return [...featured, ...pages];
+    }
+
+    const tokenChecks = tokens.map((tok) => {
+      const isShort = tok.length <= 3;
+      const wordPrefixRe = new RegExp(`\\b${escapeRegExp(tok)}`, 'i');
+      const exactWordRe = new RegExp(`\\b${escapeRegExp(tok)}\\b`, 'i');
+      return { tok, isShort, wordPrefixRe, exactWordRe };
+    });
+
+    const scored = [];
+    for (const e of entries) {
+      const titleLower = e.titleLower ?? e.title.toLowerCase();
+      const subtitleLower = e.subtitleLower ?? e.subtitle.toLowerCase();
+      const keywordsLower = e.keywordsLower ?? e.keywords.map((k) => k.toLowerCase());
+      const hay = e.kind === 'page'
+        ? `${titleLower} ${subtitleLower} ${keywordsLower.join(' ')}`
+        : e.searchText;
+
+      let score = 0;
+      let matchedAll = true;
+      for (const tc of tokenChecks) {
+        const inTitleWord = tc.wordPrefixRe.test(titleLower);
+        const inTitleExact = tc.exactWordRe.test(titleLower);
+        const inKwExact = keywordsLower.some((k) => k === tc.tok || tc.exactWordRe.test(k));
+        const inKwWord = keywordsLower.some((k) => tc.wordPrefixRe.test(k));
+        const inSubWord = tc.wordPrefixRe.test(subtitleLower);
+        const inHay = tc.isShort ? tc.wordPrefixRe.test(hay) : hay.includes(tc.tok);
+
+        if (!inHay) {
+          matchedAll = false;
+          break;
+        }
+        if (inTitleExact) score += 120;
+        else if (inTitleWord) score += 75;
+        if (inKwExact) score += 90;
+        else if (inKwWord) score += 50;
+        if (inSubWord) score += 24;
+        if (!inTitleWord && !inKwWord && !inSubWord) score += 8;
+      }
+
+      if (!matchedAll) continue;
+      if (e.kind === 'item') score += 5;
+      scored.push({ entry: e, score });
+    }
+
+    scored.sort((a, b) => (b.score - a.score) || a.entry.title.localeCompare(b.entry.title));
+    return scored.slice(0, 36).map((s) => s.entry);
+  }
+
+  async function jumpToItemInTab(tabId, itemId) {
     const dlg = document.getElementById('quickFindDialog');
-    if (dlg?.open) closeTopLayer(dlg);
+    if (dlg?.open) {
+      await closeTopLayer(dlg);
+    }
 
     if (itemId && tabId === 'tab-bloat') {
       const bloatItem = (scanData?.bloat || []).find((b) => b.id === itemId);
@@ -4198,6 +4321,10 @@
         card.dataset.expanded = 'true';
         expNote.removeAttribute('inert');
       }
+      const focusTarget = card.querySelector('input[type="checkbox"]') || expBtn || card;
+      if (typeof focusTarget.focus === 'function') {
+        focusTarget.focus({ preventScroll: true });
+      }
       if (!respectReducedMotion()) {
         card.classList.remove('is-auto-toggled');
         card.style.setProperty('--wave-delay', '0ms');
@@ -4213,24 +4340,7 @@
     const emptyEl = document.getElementById('quickFindEmpty');
     if (!listEl || !emptyEl) return;
 
-    const q = String(queryRaw || '').trim().toLowerCase();
-    const tokens = q ? q.split(/\s+/).filter(Boolean) : [];
-    const entries = buildQuickFindEntries();
-
-    let matches;
-    if (!tokens.length) {
-      const featuredIds = new Set(['perf-hags', 'perf-svchost', 'tweak-recall', 'tweak-consumer-ads', 'tweak-classic-menu', 'perf-mouse-raw']);
-      const pages = entries.filter((e) => e.kind === 'page');
-      const featured = entries.filter((e) => e.kind === 'item' && featuredIds.has(e.id));
-      matches = [...featured, ...pages];
-    } else {
-      matches = entries.filter((e) => {
-        const hay = e.kind === 'page'
-          ? `${e.title} ${e.subtitle} ${e.keywords.join(' ')}`.toLowerCase()
-          : e.searchText;
-        return tokens.every((tok) => hay.includes(tok));
-      }).slice(0, 36);
-    }
+    const matches = getQuickFindMatches(queryRaw);
 
     listEl.innerHTML = '';
     if (!matches.length) {
@@ -4242,7 +4352,7 @@
     matches.forEach((m) => {
       const row = document.createElement('div');
       row.className = 'qf-row';
-      row.setAttribute('role', 'option');
+      row.setAttribute('role', 'listitem');
 
       if (m.kind === 'page') {
         row.innerHTML = `
@@ -4260,11 +4370,14 @@
         row.querySelector('[data-qf-jump]').addEventListener('click', () => jumpToItemInTab(m.tabId, null));
       } else {
         const isChecked = selected[m.groupKey]?.has(m.id);
+        const switchStateText = m.isApplied
+          ? (isChecked ? 'Re-apply' : 'Active')
+          : (isChecked ? 'On' : 'Off');
         const toggleHtml = m.controlType === 'checkbox'
           ? `<input type="checkbox" class="fluent-checkbox" ${isChecked ? 'checked' : ''} aria-label="Select ${escapeHtml(m.title)}" />`
-          : `<label class="switch-control" aria-label="Select ${escapeHtml(m.title)}">
-               <span class="switch-state">${isChecked ? 'On' : 'Off'}</span>
-               <input type="checkbox" switch ${isChecked ? 'checked' : ''} />
+          : `<label class="switch-control">
+               <span class="switch-state" aria-hidden="true">${switchStateText}</span>
+               <input type="checkbox" switch data-applied="${Boolean(m.isApplied)}" ${isChecked ? 'checked' : ''} aria-label="Select ${escapeHtml(m.title)}" />
              </label>`;
         row.innerHTML = `
           <div class="qf-row-main">
@@ -4359,6 +4472,10 @@
 
   async function importPresetFile(file) {
     if (!file) return;
+    if (file.size > 1024 * 1024) {
+      setPresetIoStatus('Preset file is too large (maximum 1 MB).', true);
+      return;
+    }
     if (!scanData) {
       setPresetIoStatus('Wait for the system scan to finish before importing a preset.', true);
       return;
@@ -4378,7 +4495,9 @@
       const edgeMap = new Map((scanData.edge?.components || []).map((c) => [c.id, c]));
       const spaceMap = new Map((scanData.space || []).map((s) => [s.id, s]));
 
-      const filterIds = (arr, predicate) => Array.isArray(arr) ? arr.filter((id) => typeof id === 'string' && predicate(id)) : [];
+      const filterIds = (arr, predicate) => new Set(
+        Array.isArray(arr) ? arr.filter((id) => typeof id === 'string' && predicate(id)) : []
+      );
 
       const nextPerf = filterIds(selObj.performance, (id) => perfMap.has(id) && !perfMap.get(id).applied);
       const nextTweaks = filterIds(selObj.tweaks, (id) => tweakMap.has(id) && !tweakMap.get(id).applied);
@@ -4386,17 +4505,17 @@
       const nextEdge = filterIds(selObj.edge, (id) => edgeMap.get(id)?.installed);
       const nextSpace = filterIds(selObj.space, (id) => spaceMap.has(id) && (Number(spaceMap.get(id)?.size) || 0) > 0);
 
-      const loadedCount = nextPerf.length + nextTweaks.length + nextBloat.length + nextEdge.length + nextSpace.length;
+      const loadedCount = nextPerf.size + nextTweaks.size + nextBloat.size + nextEdge.size + nextSpace.size;
       if (loadedCount === 0) {
         setPresetIoStatus('Preset loaded, but none of its items apply to this PC right now (already applied or not installed).', true);
         return;
       }
 
-      selected.performance = new Set(nextPerf);
-      selected.tweaks = new Set(nextTweaks);
-      selected.bloat = new Set(nextBloat);
-      selected.edge = new Set(nextEdge);
-      selected.space = new Set(nextSpace);
+      selected.performance = nextPerf;
+      selected.tweaks = nextTweaks;
+      selected.bloat = nextBloat;
+      selected.edge = nextEdge;
+      selected.space = nextSpace;
       presetIntent.performance = null;
       presetIntent.tweaks = null;
       presetIntent.bloat = null;
@@ -4438,7 +4557,7 @@
       }
       if (!initialDefaultsApplied) {
         initialDefaultsApplied = true;
-        pruneCompletedSelections();
+        applyHomeGoal('balanced', { animate: false });
         renderAll();
       } else {
         pruneCompletedSelections();
@@ -4466,7 +4585,8 @@
   function appendConsoleLog(evt) {
     const list = document.getElementById('consoleLogList');
     if (!list) return;
-    const type = String(evt.type || 'info').toLowerCase();
+    const rawType = String(evt.type || 'info').toLowerCase();
+    const type = rawType.replace(/[^a-z0-9_-]/g, '') || 'info';
     const row = document.createElement('div');
     row.className = `log-line log-${type}`;
     row.innerHTML = `
@@ -4558,8 +4678,23 @@
             if (lastRunContext && !jData.error) {
               const verb = lastRunContext.dryRun ? 'simulated' : 'applied';
               const freed = lastRunContext.freedBytes > 0 ? `, ${formatBytes(lastRunContext.freedBytes)} freed` : '';
-              const reboot = hasWarnings && isAdmin ? ' Restart recommended.' : '';
-              showHomeResultBanner(`Done \u2014 ${lastRunContext.count} change${lastRunContext.count === 1 ? '' : 's'} ${verb}${freed}.${reboot}`);
+              if (hasErrors) {
+                showHomeResultBanner(
+                  `Completed with errors \u2014 ${lastRunContext.count} change${lastRunContext.count === 1 ? '' : 's'} attempted${freed}. Open the activity log for details.`,
+                  'error'
+                );
+              } else if (hasWarnings) {
+                const reboot = isAdmin ? ' Restart recommended.' : ' Run as administrator to apply remaining items.';
+                showHomeResultBanner(
+                  `Completed with warnings \u2014 ${lastRunContext.count} change${lastRunContext.count === 1 ? '' : 's'} ${verb}${freed}.${reboot}`,
+                  'warn'
+                );
+              } else {
+                showHomeResultBanner(
+                  `Done \u2014 ${lastRunContext.count} change${lastRunContext.count === 1 ? '' : 's'} ${verb}${freed}.`,
+                  'ok'
+                );
+              }
               lastRunContext = null;
             }
             await loadSystemScan(true);
@@ -4705,6 +4840,7 @@
     });
     document.addEventListener('keydown', (e) => {
       if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') {
+        if (document.querySelector('dialog[open]:not(#quickFindDialog)')) return;
         e.preventDefault();
         openQuickFind();
       }
@@ -4775,6 +4911,7 @@
 
     // Home actions
     document.getElementById('btnRescan')?.addEventListener('click', () => loadSystemScan(true));
+    document.getElementById('btnHomeClearQueue')?.addEventListener('click', clearSelectionQueue);
     document.getElementById('btnOptimizeEverythingNow')?.addEventListener('click', () => {
       const hasExplicitSelection = activeHomeGoal !== null || getTotalSelectionStats().totalCount > 0;
       openReviewDialog({ selectRecommended: !hasExplicitSelection });
@@ -4830,13 +4967,23 @@
       updateSummaryUI();
     });
     document.getElementById('btnSelectAllSpace')?.addEventListener('click', () => {
+      const nonEmpty = (scanData?.space || []).filter((s) => (Number(s.size) || 0) > 0);
+      const allSelected = nonEmpty.length > 0 && nonEmpty.every((s) => selected.space.has(s.id));
       const changed = [];
-      (scanData?.space || []).forEach((s) => {
-        if ((Number(s.size) || 0) > 0 && !selected.space.has(s.id)) {
-          selected.space.add(s.id);
-          changed.push(s.id);
-        }
-      });
+      if (allSelected) {
+        nonEmpty.forEach((s) => {
+          if (selected.space.delete(s.id)) changed.push(s.id);
+        });
+      } else {
+        nonEmpty.forEach((s) => {
+          if (!selected.space.has(s.id)) {
+            selected.space.add(s.id);
+            changed.push(s.id);
+          }
+        });
+      }
+      activeHomeGoal = null;
+      syncGoalCardsUI();
       syncGroupInputsInPlace('space', changed, { animate: true });
       updateSummaryUI();
     });
@@ -4888,9 +5035,19 @@
         closeTopLayer(reviewDialog);
       }
     });
+    let confirmApplyInFlight = false;
     document.getElementById('btnConfirmApply')?.addEventListener('click', async () => {
-      await closeTopLayer(reviewDialog);
-      executeSelected();
+      if (confirmApplyInFlight) return;
+      confirmApplyInFlight = true;
+      const btn = document.getElementById('btnConfirmApply');
+      if (btn) btn.disabled = true;
+      try {
+        await closeTopLayer(reviewDialog);
+        await executeSelected();
+      } finally {
+        confirmApplyInFlight = false;
+        updateReviewFooter();
+      }
     });
 
     // Activity log dialog
@@ -4910,23 +5067,35 @@
 
     // Restore defaults dialog (from Performance header & Settings)
     const revertDialog = document.getElementById('revertConfirmDialog');
+    let revertConfirmInFlight = false;
     const openRevertDialog = () => {
-      if (!revertDialog) return;
+      if (!revertDialog || revertDialog.open) return;
       revertDialog.returnValue = '';
       revertDialog.showModal();
     };
     document.getElementById('btnRevertDefaults')?.addEventListener('click', openRevertDialog);
     document.getElementById('btnSettingsRevertDefaults')?.addEventListener('click', openRevertDialog);
-    revertDialog?.addEventListener('close', () => {
-      const choice = revertDialog.returnValue;
-      revertDialog.returnValue = '';
-      if (choice !== 'confirm') return;
-      const dryRun = Boolean(document.getElementById('chkDryRun')?.checked);
-      const showTerminal = Boolean(document.getElementById('chkShowTerminal')?.checked);
-      lastRunContext = null;
-      runJobInConsole('Restore Windows defaults', dryRun, () =>
-        apiPost('/api/revert', { dryRun, showTerminal })
-      );
+    document.getElementById('btnCancelRevert')?.addEventListener('click', () => closeTopLayer(revertDialog));
+    document.getElementById('btnConfirmRevert')?.addEventListener('click', async () => {
+      if (revertConfirmInFlight) return;
+      revertConfirmInFlight = true;
+      try {
+        await closeTopLayer(revertDialog);
+        const dryRun = Boolean(document.getElementById('chkDryRun')?.checked);
+        const showTerminal = Boolean(document.getElementById('chkShowTerminal')?.checked);
+        lastRunContext = null;
+        await runJobInConsole('Restore Windows defaults', dryRun, () =>
+          apiPost('/api/revert', { dryRun, showTerminal })
+        );
+      } finally {
+        revertConfirmInFlight = false;
+      }
+    });
+    revertDialog?.addEventListener('cancel', (e) => {
+      if (!supportsTopLayerExit()) {
+        e.preventDefault();
+        closeTopLayer(revertDialog);
+      }
     });
 
     checkServerCapabilities();

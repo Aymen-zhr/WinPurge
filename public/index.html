@@ -245,7 +245,10 @@
               <span class="impact-pill">Score: <strong id="homeImpactScore">--</strong></span>
             </div>
           </div>
-          <button class="btn btn-primary" id="btnOptimizeEverythingNow" type="button">Review &amp; Optimize&hellip;</button>
+          <div class="status-hero-actions">
+            <button class="btn btn-standard" id="btnHomeClearQueue" type="button" hidden>Clear</button>
+            <button class="btn btn-primary" id="btnOptimizeEverythingNow" type="button">Review &amp; Optimize&hellip;</button>
+          </div>
         </div>
 
         <!-- 4-Card Beginner Goal Picker -->
@@ -457,7 +460,7 @@
           <div class="page-actions">
             <span class="stream-caption" id="healthStreamPill">Snapshot</span>
             <label class="switch-control">
-              <span class="switch-state" id="lblHealthLiveState">On</span>
+              <span class="switch-state" id="lblHealthLiveState" aria-hidden="true">On</span>
               <input type="checkbox" switch id="chkHealthLive" checked aria-label="Live updates" />
               <span class="switch-text">Live</span>
             </label>
@@ -489,7 +492,7 @@
           <div class="tm-split">
             <div class="tm-device-list" id="healthDeviceList" role="tablist" aria-orientation="vertical" aria-label="Devices"></div>
 
-            <div class="settings-card tm-detail-card" id="healthDeviceDetail" role="tabpanel">
+            <div class="settings-card tm-detail-card" id="healthDeviceDetail" role="tabpanel" aria-labelledby="tmDeviceTitle">
               <div class="tm-detail-head">
                 <div class="tm-detail-title-wrap">
                   <div class="tm-detail-title" id="tmDeviceTitle">CPU</div>
@@ -627,7 +630,7 @@
             <input type="search" id="bloatSearchInput" class="fluent-textbox" aria-label="Search apps" placeholder="Search apps" />
           </search>
           <label class="switch-control">
-            <span class="switch-state" id="lblInstalledOnlyState">On</span>
+            <span class="switch-state" id="lblInstalledOnlyState" aria-hidden="true">On</span>
             <input type="checkbox" switch id="chkShowInstalledOnly" checked aria-label="Installed only" />
             <span class="switch-text">Installed only</span>
           </label>
@@ -724,7 +727,7 @@
                 <span class="settings-row-desc">Snapshot Windows state so changes can be undone.</span>
               </span>
               <span class="switch-control">
-                <span class="switch-state" id="lblRestorePointState">On</span>
+                <span class="switch-state" id="lblRestorePointState" aria-hidden="true">On</span>
                 <input type="checkbox" switch id="chkRestorePoint" checked />
               </span>
             </label>
@@ -739,7 +742,7 @@
                 <span class="settings-row-desc">Open a terminal window mirroring commands as they run.</span>
               </span>
               <span class="switch-control">
-                <span class="switch-state" id="lblShowTerminalState">On</span>
+                <span class="switch-state" id="lblShowTerminalState" aria-hidden="true">On</span>
                 <input type="checkbox" switch id="chkShowTerminal" checked />
               </span>
             </label>
@@ -753,7 +756,7 @@
                 <span class="settings-row-desc">Preview steps and estimated space without modifying Windows.</span>
               </span>
               <span class="switch-control">
-                <span class="switch-state" id="lblDryRunState">Off</span>
+                <span class="switch-state" id="lblDryRunState" aria-hidden="true">Off</span>
                 <input type="checkbox" switch id="chkDryRun" />
               </span>
             </label>
@@ -838,22 +841,22 @@
           </div>
         </section>
       </section>
-
-      <!-- Pending Changes InfoBar -->
-      <footer class="pending-bar" id="batchQueueDock" hidden aria-label="Pending changes">
-        <div class="pending-bar-copy">
-          <span id="dockSummaryCount">0 changes selected</span>
-          <span class="meta-sep" id="dockSummarySep" aria-hidden="true" hidden>&middot;</span>
-          <span class="pending-bar-size" id="dockSummarySize" hidden></span>
-        </div>
-        <div class="pending-bar-actions">
-          <button class="btn btn-standard" id="btnClearSelectionQueue" type="button">Clear</button>
-          <button class="btn btn-primary" id="btnExecuteAll" type="button">
-            <span id="btnExecuteText">Review&hellip;</span>
-          </button>
-        </div>
-      </footer>
     </main>
+
+    <!-- Docked Pending Changes Bar (grid row 2, column 2; never occludes main content) -->
+    <footer class="pending-bar" id="batchQueueDock" hidden aria-label="Pending changes">
+      <div class="pending-bar-copy">
+        <span id="dockSummaryCount">0 changes selected</span>
+        <span class="meta-sep" id="dockSummarySep" aria-hidden="true" hidden>&middot;</span>
+        <span class="pending-bar-size" id="dockSummarySize" hidden></span>
+      </div>
+      <div class="pending-bar-actions">
+        <button class="btn btn-standard" id="btnClearSelectionQueue" type="button">Clear</button>
+        <button class="btn btn-primary" id="btnExecuteAll" type="button">
+          <span id="btnExecuteText">Review&hellip;</span>
+        </button>
+      </div>
+    </footer>
   </div>
 
   <!-- Review Changes ContentDialog (single way to apply anything) -->
@@ -924,7 +927,7 @@
         <button type="button" class="qf-chip" data-qf-term="right click">right click</button>
       </div>
     </div>
-    <div class="qf-results" id="quickFindResults" role="listbox" aria-label="Search results"></div>
+    <div class="qf-results" id="quickFindResults" role="list" aria-label="Search results"></div>
     <div class="qf-empty" id="quickFindEmpty" hidden>No matching settings, apps, or pages found.</div>
   </dialog>
 
@@ -963,12 +966,12 @@
         This reverts RAM, GPU, CPU, SSD, mouse, and network tuning back to standard Windows defaults (Balanced power plan, SysMain, WSearch, Ndu, and default MMCSS priorities).
       </p>
     </div>
-    <form method="dialog" class="dialog-foot">
+    <div class="dialog-foot">
       <div class="dialog-foot-actions">
-        <button value="cancel" class="btn btn-standard" autofocus>Cancel</button>
-        <button value="confirm" class="btn btn-primary">Restore defaults</button>
+        <button type="button" id="btnCancelRevert" class="btn btn-standard" autofocus>Cancel</button>
+        <button type="button" id="btnConfirmRevert" class="btn btn-primary">Restore defaults</button>
       </div>
-    </form>
+    </div>
   </dialog>
 
   <script src="/app.js"></script>

@@ -24,7 +24,7 @@
     --raw-control-dark: #1a1a1d;
     --raw-control-light: #fbfbfb;
     --raw-control-stroke-dark: #66666e;
-    --raw-control-stroke-light: #8a8a8a;
+    --raw-control-stroke-light: #808080;
     --raw-text-dark: #ffffff;
     --raw-text-light: #1a1a1a;
     --raw-text-2-dark: #c5c5c9;
@@ -212,13 +212,15 @@
   .app-shell {
     display: grid;
     grid-template-columns: 280px minmax(0, 1fr);
-    grid-template-rows: minmax(0, 1fr);
+    grid-template-rows: minmax(0, 1fr) auto;
     block-size: 100dvb;
     overflow: hidden;
     background: var(--bg);
   }
 
   .nav-pane {
+    grid-column: 1;
+    grid-row: 1 / -1;
     display: flex;
     flex-direction: column;
     min-block-size: 0;
@@ -231,6 +233,8 @@
   }
 
   .main-pane {
+    grid-column: 2;
+    grid-row: 1;
     position: relative;
     container: main / inline-size;
     view-transition-name: panel-stage;
@@ -258,11 +262,6 @@
 
   .tab-panel.active {
     display: block;
-  }
-
-  .app-shell:has(#batchQueueDock:not([hidden])) .main-pane {
-    padding-block-end: 96px;
-    scroll-padding-block-end: 96px;
   }
 
   @media (width <= 960px) {
@@ -596,18 +595,6 @@
   .btn-primary:active:not(:disabled) {
     background: var(--accent-press);
     border-color: var(--accent-press);
-  }
-
-  /* Enforce max ONE filled crimson button visible at a time */
-  .app-shell:has(#batchQueueDock:not([hidden])) #tab-home .btn-primary {
-    background: var(--control);
-    color: var(--text);
-    border-color: var(--control-stroke);
-    font-weight: 400;
-  }
-
-  .app-shell:has(#batchQueueDock:not([hidden])) #tab-home .btn-primary:hover:not(:disabled) {
-    background: var(--card-hover);
   }
 
   .btn:disabled {
@@ -972,6 +959,26 @@
     color: var(--text);
   }
 
+  .setting-card .switch-state,
+  .qf-row .switch-state {
+    min-inline-size: 50px;
+  }
+
+  .info-bar.is-warn .info-bar-text {
+    color: var(--warn-text);
+  }
+
+  .info-bar.is-error .info-bar-text {
+    color: var(--critical-text);
+  }
+
+  .status-hero-actions {
+    display: flex;
+    align-items: center;
+    gap: var(--sp-2);
+    flex-shrink: 0;
+  }
+
   .status-hero-desc {
     margin-block-start: var(--sp-1);
     font-size: 14px;
@@ -1215,7 +1222,10 @@
     .preset-bar::before {
       content: "";
       position: absolute;
-      inset-block: 3px;
+      inset-block-start: anchor(top);
+      inset-block-end: anchor(bottom);
+      inset-inline-start: anchor(left);
+      inset-inline-end: anchor(right);
       border-radius: 3px;
       background: var(--nav-selected);
       border: 1px solid var(--control-stroke);
@@ -1224,24 +1234,21 @@
       z-index: 0;
     }
 
-    #perfPresetBar.has-active-preset::before {
+    #perfPresetBar::before {
       position-anchor: --preset-perf;
-      inset-inline-start: anchor(left);
-      inset-inline-end: anchor(right);
-      opacity: 1;
     }
 
-    #privacyPresetBar.has-active-preset::before {
+    #privacyPresetBar::before {
       position-anchor: --preset-privacy;
-      inset-inline-start: anchor(left);
-      inset-inline-end: anchor(right);
-      opacity: 1;
     }
 
-    #appsPresetBar.has-active-preset::before {
+    #appsPresetBar::before {
       position-anchor: --preset-apps;
-      inset-inline-start: anchor(left);
-      inset-inline-end: anchor(right);
+    }
+
+    #perfPresetBar.has-active-preset::before,
+    #privacyPresetBar.has-active-preset::before,
+    #appsPresetBar.has-active-preset::before {
       opacity: 1;
     }
   }
@@ -1249,7 +1256,8 @@
   @supports not (position-anchor: --preset-perf) {
     .preset-btn[aria-checked="true"] {
       background: var(--nav-selected);
-      box-shadow: inset 0 0 0 1px var(--control-stroke);
+      outline: 1px solid var(--control-stroke);
+      outline-offset: -1px;
     }
   }
 
@@ -2467,23 +2475,38 @@
     color: var(--critical-text);
   }
 
-  /* ---- Pending Changes InfoBar ---- */
+  /* ---- Docked Pending Changes Bar (row 2, col 2; never occludes content) ---- */
   .pending-bar {
-    position: sticky;
-    inset-block-end: 0;
+    grid-column: 2;
+    grid-row: 2;
     z-index: 20;
     display: flex;
     align-items: center;
     justify-content: space-between;
     gap: var(--sp-4);
     inline-size: 100%;
-    max-inline-size: 1000px;
-    margin-block-start: auto;
-    padding: var(--sp-3) var(--sp-4);
+    padding: 10px 32px;
     background: var(--card);
-    border: 1px solid var(--control-stroke);
-    border-radius: var(--r-overlay);
+    border-block-start: 1px solid var(--card-stroke);
+    border-radius: 0;
     color: var(--text);
+  }
+
+  .pending-bar[hidden] {
+    display: none;
+  }
+
+  @media (width <= 960px) {
+    .pending-bar {
+      padding-inline: var(--sp-5);
+    }
+  }
+
+  @media (width <= 680px) {
+    .pending-bar {
+      padding-inline: var(--sp-4);
+      gap: var(--sp-2);
+    }
   }
 
   .pending-bar-copy {
@@ -2751,6 +2774,12 @@
 
   .qf-input::placeholder {
     color: var(--text-3);
+  }
+
+  .qf-input::-webkit-search-cancel-button {
+    -webkit-appearance: none;
+    appearance: none;
+    display: none;
   }
 
   .qf-chips {
@@ -3077,7 +3106,7 @@
     }
 
     .preset-bar::before {
-      transition: inset-inline-start 220ms var(--ease-glide), inset-inline-end 220ms var(--ease-glide), opacity 180ms ease;
+      transition: inset-inline-start 220ms var(--ease-glide), inset-inline-end 220ms var(--ease-glide), inset-block-start 220ms var(--ease-glide), inset-block-end 220ms var(--ease-glide), opacity 180ms ease;
     }
 
     input[type="checkbox"][switch] {
@@ -3319,6 +3348,10 @@
     }
 
     .preset-bar,
+    .preset-custom-pill,
+    .kbd-hint,
+    .guide-step-num,
+    .qf-row,
     .goal-card,
     .guide-card,
     .nav-search-btn,
