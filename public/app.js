@@ -692,7 +692,7 @@
     let statusLabel = '';
     let statusKind = 'neutral'; // 'done' | 'warn' | 'advanced' | 'neutral'
     if (done) {
-      statusLabel = (groupKey === 'bloat' || groupKey === 'edge') ? 'Removed' : 'Applied';
+      statusLabel = (groupKey === 'bloat' || groupKey === 'edge') ? 'Removed' : 'Active';
       statusKind = 'done';
     } else if (isHeadsUp) {
       statusLabel = 'Heads up';
@@ -756,10 +756,19 @@
     document.documentElement.classList.add('no-native-switch');
   }
 
-  const CHECK_SVG =
-    '<svg viewBox="0 0 16 16" width="12" height="12" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3.5 8.5 6.5 11.5 12.5 4.5" /></svg>';
+  const CHECK_CIRCLE_SVG =
+    '<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9" /><path d="m9 12 2 2 4-4" /></svg>';
+  const ARROW_RIGHT_SVG =
+    '<svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12h14" /><path d="m13 6 6 6-6 6" /></svg>';
   const CHEVRON_DOWN_SVG =
-    '<svg viewBox="0 0 16 16" width="12" height="12" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m4 6 4 4 4-4" /></svg>';
+    '<svg viewBox="0 0 16 16" width="13" height="13" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m4 6 4 4 4-4" /></svg>';
+  const GROUP_ICON_SVGS = {
+    gpu: '<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="2" y="6" width="20" height="12" rx="3" /><path d="M6 12h4M8 10v4" /><circle cx="15.5" cy="11" r="0.8" fill="currentColor" /><circle cx="17.5" cy="13" r="0.8" fill="currentColor" /></svg>',
+    ram: '<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="4" y="6" width="16" height="12" rx="2" /><path d="M8 6V3M12 6V3M16 6V3M8 21v-3M12 21v-3M16 21v-3M9 10h6v4H9z" /></svg>',
+    cpu: '<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="6" y="6" width="12" height="12" rx="2" /><path d="M9 1v3M15 1v3M9 20v3M15 20v3M1 9h3M1 15h3M20 9h3M20 15h3" /></svg>',
+    other: '<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="3" /><path d="M12 2v3M12 19v3M2 12h3M19 12h3M4.9 4.9l2.1 2.1M17 17l2.1 2.1M4.9 19.1 7 17M17 7l2.1-2.1" /></svg>',
+    apps: '<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="4" y="4" width="6" height="6" rx="1.5" /><rect x="14" y="4" width="6" height="6" rx="1.5" /><rect x="4" y="14" width="6" height="6" rx="1.5" /><rect x="14" y="14" width="6" height="6" rx="1.5" /></svg>'
+  };
   const DIAG_OK_SVG =
     '<svg class="diag-icon" viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3.5 8.5 6.5 11.5 12.5 4.5" /></svg>';
   const DIAG_WARN_SVG =
@@ -796,6 +805,7 @@
     const siblingState = input.closest('.switch-control')?.querySelector('.switch-state');
     if (siblingState) {
       siblingState.textContent = nextText;
+      siblingState.classList.toggle('is-on', nextText === 'On' || nextText === 'Re-apply');
     }
   }
 
@@ -1279,6 +1289,8 @@
     };
   }
 
+  const RIG_DIAL_CIRCUMFERENCE = 2 * Math.PI * 76;
+
   function updateImpactDisplays() {
     if (!scanData) return;
     const impact = getImpactPreview();
@@ -1286,20 +1298,100 @@
       ? `${impact.currentScore}% \u2192 ${impact.projectedScore}%`
       : `${impact.currentScore}%`;
 
-    const homeSpace = document.getElementById('homeImpactSpace');
-    const homeRam = document.getElementById('homeImpactRam');
-    const homeScore = document.getElementById('homeImpactScore');
-    if (homeSpace) animateCounter(homeSpace, impact.totalBytes, { format: (v) => formatBytes(v) });
-    if (homeRam) animateCounter(homeRam, impact.estRamMB, { format: (v) => (v > 0 ? `~${formatMB(v)}` : '0 MB') });
-    if (homeScore) {
-      if (impact.projectedScore > impact.currentScore) {
-        animateCounter(homeScore, impact.projectedScore, {
-          format: (v) => `${impact.currentScore}% \u2192 ${Math.round(v)}%`
+    const isDryRun = Boolean(document.getElementById('chkDryRun')?.checked);
+    const restoreOn = Boolean(document.getElementById('chkRestorePoint')?.checked);
+
+    // 188x188 Animated SVG Rig Score Dual-Arc Dial
+    const rigVal = document.getElementById('homeRigScoreVal');
+    const rigSub = document.getElementById('homeRigScoreSub');
+    const rigArc = document.getElementById('homeRigArc');
+    const rigBaseArc = document.getElementById('homeRigBaseArc');
+    if (rigBaseArc) {
+      const baseOffset = RIG_DIAL_CIRCUMFERENCE * (1 - Math.min(100, Math.max(0, impact.currentScore)) / 100);
+      rigBaseArc.style.strokeDashoffset = baseOffset.toFixed(2);
+    }
+    if (rigArc) {
+      const projOffset = RIG_DIAL_CIRCUMFERENCE * (1 - Math.min(100, Math.max(0, impact.projectedScore)) / 100);
+      rigArc.style.strokeDashoffset = projOffset.toFixed(2);
+    }
+    if (rigVal) {
+      const hasGain = impact.projectedScore > impact.currentScore;
+      rigVal.classList.toggle('is-arrow', hasGain);
+      if (hasGain) {
+        animateCounter(rigVal, impact.projectedScore, {
+          format: (v) => `${impact.currentScore} \u2192 ${Math.round(v)}`
         });
       } else {
-        homeScore.textContent = scoreText;
-        counterState.set(homeScore, { value: impact.currentScore, rafId: 0 });
+        animateCounter(rigVal, impact.currentScore, {
+          format: (v) => `${Math.round(v)}`
+        });
       }
+    }
+    if (rigSub) {
+      if (isDryRun) {
+        rigSub.textContent = 'Dry run mode';
+        rigSub.className = 'rig-score-sub is-warn';
+      } else if (!restoreOn) {
+        rigSub.textContent = 'Restore point off';
+        rigSub.className = 'rig-score-sub is-warn';
+      } else if (impact.totalCount === 0 && impact.currentScore >= 95) {
+        rigSub.textContent = 'Fully tuned';
+        rigSub.className = 'rig-score-sub';
+      } else {
+        rigSub.textContent = 'Safe to apply';
+        rigSub.className = 'rig-score-sub';
+      }
+    }
+
+    // Hero impact chips
+    const homeChanges = document.getElementById('homeImpactChanges');
+    const homeSpace = document.getElementById('homeImpactSpace');
+    const homeRamWrap = document.getElementById('homeImpactRamWrap');
+    const homeRam = document.getElementById('homeImpactRam');
+    const homeSafety = document.getElementById('homeImpactSafety');
+    const homeSafetyIcon = document.getElementById('homeImpactSafetyIcon');
+    const safetyPill = document.getElementById('homeSafetyPill');
+    const safetyPillText = document.getElementById('homeSafetyPillText');
+    const dockSafety = document.getElementById('dockSafetyNote');
+
+    if (homeChanges) {
+      animateCounter(homeChanges, impact.totalCount, {
+        format: (v) => {
+          const n = Math.round(v);
+          return `${n} change${n === 1 ? '' : 's'} ready`;
+        }
+      });
+    }
+    if (homeSpace) animateCounter(homeSpace, impact.totalBytes, { format: (v) => formatBytes(v) });
+    if (homeRamWrap && homeRam) {
+      if (impact.estRamMB > 0) {
+        homeRamWrap.hidden = false;
+        animateCounter(homeRam, impact.estRamMB, { format: (v) => `~${formatMB(v)}` });
+      } else {
+        homeRamWrap.hidden = true;
+      }
+    }
+
+    const safetyLabel = isDryRun
+      ? 'Dry run (simulation)'
+      : (restoreOn ? 'Restore point ready' : 'Restore point off');
+    const isSafeState = !isDryRun && restoreOn;
+    if (homeSafety) homeSafety.textContent = safetyLabel;
+    if (homeSafetyIcon) {
+      homeSafetyIcon.classList.toggle('is-success', isSafeState);
+      homeSafetyIcon.classList.toggle('is-warn', !isSafeState);
+    }
+    if (safetyPill) {
+      safetyPill.classList.toggle('is-safe', isSafeState);
+      safetyPill.classList.toggle('is-warn', !isSafeState);
+    }
+    if (safetyPillText) safetyPillText.textContent = safetyLabel;
+    if (dockSafety) {
+      dockSafety.textContent = isDryRun
+        ? 'Dry run enabled \u2014 no Windows settings will be modified'
+        : (restoreOn
+          ? 'Automatic restore point created before applying'
+          : 'Restore point is turned off in Settings');
     }
 
     const revSpace = document.getElementById('revImpactSpace');
@@ -1309,8 +1401,6 @@
     if (revRam) revRam.textContent = impact.estRamMB > 0 ? `~${formatMB(impact.estRamMB)}` : '0 MB';
     if (revScore) revScore.textContent = scoreText;
 
-    const isDryRun = Boolean(document.getElementById('chkDryRun')?.checked);
-    const restoreOn = Boolean(document.getElementById('chkRestorePoint')?.checked);
     const revSafety = document.getElementById('revImpactSafety');
     const btnRestore = document.getElementById('btnQuickToggleRestore');
     const btnDry = document.getElementById('btnQuickToggleDryRun');
@@ -1507,15 +1597,15 @@
           : cfg.doneCount;
 
         if (isCustom) {
-          summaryEl.textContent = `Custom (${queued} queued \u00b7 ${cfg.doneCount} already active)`;
+          summaryEl.textContent = `${cfg.doneCount} active \u00b7 ${queued} queued`;
         } else if (activeTier === 'off') {
           summaryEl.textContent = queued === 0
-            ? `0 queued \u00b7 ${cfg.doneCount} already active`
+            ? `${cfg.doneCount} active \u00b7 0 queued`
             : `${queued} queued`;
         } else if (queued === 0 && tierIds.length > 0 && tierAlready === tierIds.length) {
-          summaryEl.textContent = `All ${activeTier} already active`;
+          summaryEl.textContent = `All ${activeTier} active`;
         } else if (tierAlready > 0) {
-          summaryEl.textContent = `${tierAlready} already active \u00b7 ${queued} queued to apply`;
+          summaryEl.textContent = `${tierAlready} active \u00b7 ${queued} queued`;
         } else {
           summaryEl.textContent = `${queued} of ${cfg.totalItems} selected`;
         }
@@ -1947,12 +2037,18 @@
   function syncAdminState(isAdmin) {
     const adminBadge = document.getElementById('adminBadge');
     const adminBadgeText = document.getElementById('adminBadgeText');
+    const adminDot = document.getElementById('adminStatusDot');
     const aboutMeta = document.getElementById('settingsAboutMeta');
     const settingsElevate = document.getElementById('btnSettingsElevate');
     const banner = document.getElementById('adminElevationBanner');
 
     if (isAdmin === null || isAdmin === undefined) return;
     if (banner) banner.hidden = Boolean(isAdmin);
+
+    if (adminDot) {
+      adminDot.className = `status-dot ${isAdmin ? 'is-admin' : 'is-uac'}`;
+      adminDot.setAttribute('aria-label', isAdmin ? 'Administrator active' : 'Standard user privileges');
+    }
 
     if (adminBadge && adminBadgeText) {
       if (isAdmin) {
@@ -2046,13 +2142,28 @@
     }
   }
 
-  function setAreaMeta(el, countText, isDone) {
+  function setModuleIndicator(el, isDone, isQueued) {
     if (!el) return;
-    if (isDone) {
-      el.innerHTML = `${CHECK_SVG}<span>Done</span>`;
-    } else {
-      el.textContent = countText;
+    el.className = `module-card-badge${isDone ? ' is-done' : (isQueued ? ' is-queued' : '')}`;
+    el.innerHTML = isDone ? CHECK_CIRCLE_SVG : ARROW_RIGHT_SVG;
+  }
+
+  function patchHomeCpuSparkline(series) {
+    const svg = document.getElementById('ovCpuSparkline');
+    if (!svg) return;
+    const lineEl = svg.querySelector('.bento-spark-line');
+    const areaEl = svg.querySelector('.bento-spark-area');
+    if (!lineEl || !areaEl) return;
+    const W = 180;
+    const H = 34;
+    if (!Array.isArray(series) || series.length === 0) {
+      lineEl.setAttribute('points', '');
+      areaEl.setAttribute('points', '');
+      return;
     }
+    const pts = buildSparklinePoints(series, 100, W, H);
+    lineEl.setAttribute('points', pts.line);
+    areaEl.setAttribute('points', pts.area);
   }
 
   function setStatBar(barEl, pct, isAccent) {
@@ -2099,7 +2210,7 @@
       syncAdminState(sys.isAdmin);
     }
 
-    // Live metrics on Home "Right now" strip
+    // Live 4-column telemetry bento tiles on Home
     const cpuLoad = Math.min(100, Math.max(0, Math.round(Number(h.cpu?.loadPct) || 0)));
     const cpuClock = h.cpu?.clockMHz || hw.cpu?.maxClockMHz || h.cpu?.maxClockMHz;
     const gpuMetrics = resolveGpuMetrics(h.gpu, hw.gpu);
@@ -2115,44 +2226,83 @@
 
     const ovCpuVal = document.getElementById('ovCpuVal');
     const ovCpuSub = document.getElementById('ovCpuSub');
-    if (ovCpuVal) ovCpuVal.textContent = `${cpuLoad}%`;
-    if (ovCpuSub) ovCpuSub.textContent = cpuClock ? formatClockGHz(cpuClock) : `${hw.cpu?.cores || '--'} cores`;
-    setStatBar(document.getElementById('ovCpuBar'), cpuLoad, cpuLoad >= 85);
+    if (ovCpuVal) ovCpuVal.textContent = cpuClock ? `CPU ${cpuLoad}% \u00b7 ${formatClockGHz(cpuClock)}` : `CPU ${cpuLoad}%`;
+    if (ovCpuSub) {
+      ovCpuSub.textContent = ctx.cpuShort;
+      ovCpuSub.title = ctx.cpuShort;
+    }
+    patchHomeCpuSparkline(healthHistory.cpu);
+
+    const ovGpuStatus = document.getElementById('ovGpuStatus');
+    const ovGpuVal = document.getElementById('ovGpuVal');
+    const ovGpuSub = document.getElementById('ovGpuSub');
+    const gpuBarPct = gpuMetrics.loadPct !== null ? gpuMetrics.loadPct : (gpuMetrics.tempC !== null ? gpuMetrics.tempC : 0);
+    if (ovGpuStatus) {
+      if (gpuMetrics.tempC !== null && gpuMetrics.tempC >= 88) {
+        ovGpuStatus.textContent = 'Hot';
+        ovGpuStatus.className = 'tile-mono-tag is-danger';
+      } else if (gpuMetrics.tempC !== null && gpuMetrics.tempC >= 78) {
+        ovGpuStatus.textContent = 'Warm';
+        ovGpuStatus.className = 'tile-mono-tag is-warn';
+      } else {
+        ovGpuStatus.textContent = 'Optimal';
+        ovGpuStatus.className = 'tile-mono-tag is-success';
+      }
+    }
+    if (ovGpuVal) {
+      if (gpuMetrics.tempC !== null) ovGpuVal.textContent = `GPU ${Math.round(gpuMetrics.tempC)}\u00b0C \u00b7 ${ctx.gpuShort}`;
+      else if (gpuMetrics.loadPct !== null) ovGpuVal.textContent = `GPU ${Math.round(gpuMetrics.loadPct)}% \u00b7 ${ctx.gpuShort}`;
+      else ovGpuVal.textContent = `GPU \u00b7 ${ctx.gpuShort}`;
+      ovGpuVal.title = ctx.gpuShort;
+    }
+    if (ovGpuSub) {
+      const parts = [];
+      if (gpuMetrics.loadPct !== null) parts.push(`${Math.round(gpuMetrics.loadPct)}% load`);
+      if (gpuMetrics.vramUsedMB !== null && gpuMetrics.vramTotalMB) {
+        parts.push(`${(gpuMetrics.vramUsedMB / 1024).toFixed(1)} / ${(gpuMetrics.vramTotalMB / 1024).toFixed(1)} GB VRAM`);
+      } else if (gpuMetrics.vramTotalMB) {
+        parts.push(`${Math.round(gpuMetrics.vramTotalMB / 1024)} GB VRAM`);
+      } else {
+        parts.push(gpuMetrics.isPdh ? 'Live sensors' : 'Windows graphics');
+      }
+      ovGpuSub.textContent = parts.join(' \u00b7 ');
+    }
+    setStatBar(document.getElementById('ovGpuBar'), gpuBarPct, gpuBarPct >= 85);
 
     const ramRatioText = document.getElementById('ramRatioText');
     const ramSummarySub = document.getElementById('ramSummarySub');
     if (ramRatioText) {
-      ramRatioText.textContent = `${ramPct}%`;
+      ramRatioText.textContent = ramTotalMB > 0
+        ? `Memory ${(ramUsedMB / 1024).toFixed(1)} / ${Math.round(ramTotalMB / 1024)} GB`
+        : `Memory ${ramPct}%`;
     }
     if (ramSummarySub) {
-      ramSummarySub.textContent = ramTotalMB > 0
-        ? `${(ramUsedMB / 1024).toFixed(1)} of ${(ramTotalMB / 1024).toFixed(1)} GB`
-        : '--';
+      const ddrPart = ctx.ddrType && ctx.ddrType !== 'RAM' && ctx.ramSpeed
+        ? `${ctx.ddrType} ${ctx.ramSpeed}`
+        : (ctx.ramSpeed ? `${ctx.ramSpeed} MHz` : '');
+      ramSummarySub.textContent = ddrPart ? `${ramPct}% in use \u00b7 ${ddrPart}` : `${ramPct}% in use`;
     }
     setStatBar(document.getElementById('ramBarUsed'), ramPct, ramPct >= 85);
 
-    const ovGpuVal = document.getElementById('ovGpuVal');
-    const ovGpuSub = document.getElementById('ovGpuSub');
-    const gpuBarPct = gpuMetrics.loadPct !== null ? gpuMetrics.loadPct : (gpuMetrics.tempC !== null ? gpuMetrics.tempC : 0);
-    if (ovGpuVal) {
-      if (gpuMetrics.tempC !== null) ovGpuVal.textContent = `${Math.round(gpuMetrics.tempC)}\u00b0C`;
-      else if (gpuMetrics.loadPct !== null) ovGpuVal.textContent = `${Math.round(gpuMetrics.loadPct)}%`;
-      else ovGpuVal.textContent = 'Active';
+    // Storage (C:) tile
+    const st = h.storage || {};
+    const stFreeBytes = Math.max(0, Number(st.freeBytes ?? sys.diskFree) || 0);
+    const stTotalBytes = Math.max(0, Number(st.totalBytes ?? sys.diskTotal) || 0);
+    const stUsedPct = typeof st.usedPct === 'number'
+      ? Math.min(100, Math.max(0, Math.round(st.usedPct)))
+      : (stTotalBytes > 0 ? Math.round(((stTotalBytes - stFreeBytes) / stTotalBytes) * 100) : 0);
+    const ovDiskTag = document.getElementById('ovDiskTag');
+    const ovDiskVal = document.getElementById('ovDiskVal');
+    const ovDiskSub = document.getElementById('ovDiskSub');
+    if (ovDiskTag) {
+      const bus = hw.storage?.osBusType || '';
+      const media = hw.storage?.osMediaType || '';
+      ovDiskTag.textContent = bus && media && !bus.includes(media) ? `${bus} ${media}` : (bus || media || 'OS Drive');
     }
-    if (ovGpuSub) {
-      ovGpuSub.textContent = gpuMetrics.tempC !== null && gpuMetrics.loadPct !== null
-        ? `${Math.round(gpuMetrics.loadPct)}% load`
-        : (gpuMetrics.isPdh ? 'Live sensors' : 'Windows graphics');
+    if (ovDiskVal) {
+      ovDiskVal.textContent = stFreeBytes > 0 ? `Storage ${formatBytes(stFreeBytes)} free` : 'Storage ready';
     }
-    setStatBar(document.getElementById('ovGpuBar'), gpuBarPct, gpuBarPct >= 85);
-
-    const healthScoreText = document.getElementById('healthScoreText');
-    const healthDetailText = document.getElementById('healthDetailText');
-    if (healthScoreText) healthScoreText.textContent = `${overallHealthScore}`;
-    if (healthDetailText) {
-      healthDetailText.textContent = overallHealthScore >= 80 ? 'Good' : (overallHealthScore >= 60 ? 'Fair' : 'Needs attention');
-    }
-    setStatBar(document.getElementById('healthBarScore'), overallHealthScore, overallHealthScore < 60);
+    setStatBar(document.getElementById('ovDiskBar'), stUsedPct, stUsedPct >= 90);
 
     // Recommended plan counts (unified with Balanced goal & PRIVACY_PRESET_RECOMMENDED)
     const recPerf = (scanData.performance || []).filter((p) => p.recommended && !p.applied);
@@ -2171,6 +2321,12 @@
     const recEdge = edgeInstalled.filter((c) => c.recommended && c.id !== 'edge-webview2');
     const recEdgeBytes = recEdge.reduce((sum, c) => sum + (Number(c.size) || 0), 0);
 
+    if (ovDiskSub) {
+      ovDiskSub.textContent = spaceTotalBytes > 0
+        ? `${formatBytes(spaceTotalBytes)} temp cache ready`
+        : 'All tracked caches clean';
+    }
+
     const btnSpaceToggle = document.getElementById('btnSelectAllSpace');
     if (btnSpaceToggle) {
       const allSpaceSelected = spaceItems.length > 0 && spaceItems.every((s) => selected.space.has(s.id));
@@ -2178,12 +2334,6 @@
     }
 
     const recCount = recPerf.length + recTweaks.length + recBloat.length + recSpace.length + recEdge.length;
-    const recBytes = recBloatBytes + recSpaceBytes + recEdgeBytes;
-
-    // Status hero
-    const statusTitle = document.getElementById('homeStatusTitle');
-    const statusDesc = document.getElementById('homeStatusDesc');
-    const btnOpt = document.getElementById('btnOptimizeEverythingNow');
     const selStats = getTotalSelectionStats();
     const goalLabels = {
       balanced: 'Balanced',
@@ -2192,62 +2342,66 @@
       cleanup: 'Disk Cleanup Only'
     };
 
+    // Hero dynamic Stitch headline & subtitle
+    const statusTitle = document.getElementById('homeStatusTitle');
+    const statusDesc = document.getElementById('homeStatusDesc');
+    const btnOpt = document.getElementById('btnOptimizeEverythingNow');
+
     if (statusTitle && statusDesc) {
       if (activeHomeGoal && selStats.totalCount > 0) {
-        animateCounter(statusTitle, selStats.totalCount, {
-          format: (v) => {
-            const n = Math.round(v);
-            return `${n} change${n === 1 ? '' : 's'} ready`;
-          }
-        });
+        const n = selStats.totalCount;
+        const plural = n === 1 ? '' : 's';
+        const headlineMap = {
+          balanced: `Your PC is running well \u2014 ${n} safe tweak${plural} will unlock balanced speed & privacy.`,
+          gaming: `Ready for smoother FPS \u2014 ${n} tweak${plural} will unlock peak gaming responsiveness.`,
+          privacy: `Reclaim your privacy \u2014 ${n} change${plural} will silence ads, Copilot & tracking.`,
+          cleanup: `Quick cleanup ready \u2014 ${n} cache folder${plural} will reclaim ${formatBytes(selStats.totalBytes)}.`
+        };
+        statusTitle.textContent = headlineMap[activeHomeGoal] || `${n} change${plural} ready to review.`;
         const freePart = selStats.totalBytes > 0 ? `Frees about ${formatBytes(selStats.totalBytes)}. ` : '';
-        statusDesc.textContent = `${goalLabels[activeHomeGoal] || 'Custom'} mode selected. ${freePart}Nothing changes until you confirm.`;
+        statusDesc.textContent = `${goalLabels[activeHomeGoal] || 'Custom'} mode is active. ${freePart}WinPurge keeps everything reversible in one click.`;
       } else if (activeHomeGoal && selStats.totalCount === 0) {
-        statusTitle.textContent = `All set for ${goalLabels[activeHomeGoal] || 'this mode'}`;
-        counterState.set(statusTitle, { value: 0, rafId: 0 });
+        statusTitle.textContent = `Your PC is dialed in for ${goalLabels[activeHomeGoal] || 'this mode'}.`;
         statusDesc.textContent = 'Every item in this mode is already applied or clean on this PC.';
+      } else if (selStats.totalCount > 0) {
+        const n = selStats.totalCount;
+        statusTitle.textContent = `${n} custom change${n === 1 ? '' : 's'} queued and ready to review.`;
+        statusDesc.textContent = `${selStats.totalBytes > 0 ? `Frees about ${formatBytes(selStats.totalBytes)}. ` : ''}Nothing changes until you approve every line in the Review dialog.`;
       } else if (recCount > 0) {
-        animateCounter(statusTitle, recCount, {
-          format: (v) => {
-            const n = Math.round(v);
-            return `${n} improvement${n === 1 ? '' : 's'} available`;
-          }
-        });
-        const freePart = recBytes > 0 ? `Frees about ${formatBytes(recBytes)} and tunes this PC.` : 'Applies recommended tuning and privacy settings.';
-        statusDesc.textContent = `${freePart} Nothing changes until you review it.`;
+        statusTitle.textContent = `Your PC is running well \u2014 ${recCount} safe improvement${recCount === 1 ? '' : 's'} available.`;
+        statusDesc.textContent = 'WinPurge scanned Windows services, GPU scheduling, privacy defaults, and temp caches. Everything below is reversible.';
       } else {
-        statusTitle.textContent = 'Your PC is optimized';
-        counterState.set(statusTitle, { value: 0, rafId: 0 });
+        statusTitle.textContent = 'Your PC is fully optimized.';
         statusDesc.textContent = 'All recommended tweaks, cleanups, and removals are complete.';
       }
     }
     if (btnOpt) btnOpt.disabled = false;
 
-    // Area rows
+    // 5-column interactive module bento cards
     const homePerfSub = document.getElementById('homePerfSub');
     if (homePerfSub) {
       homePerfSub.textContent = selected.performance.size > 0
-        ? `${selected.performance.size} queued to apply`
-        : (recPerf.length > 0 ? `${recPerf.length} recommended for your hardware` : 'All recommended tuning applied');
+        ? `${selected.performance.size} queued tweak${selected.performance.size === 1 ? '' : 's'}`
+        : (recPerf.length > 0 ? `${recPerf.length} recommended` : 'All tuned');
     }
-    setAreaMeta(
+    setModuleIndicator(
       document.getElementById('homePerfCount'),
-      selected.performance.size > 0 ? `${selected.performance.size} queued` : `${recPerf.length}`,
-      selected.performance.size === 0 && recPerf.length === 0
+      selected.performance.size === 0 && recPerf.length === 0,
+      selected.performance.size > 0
     );
 
     const homeBloatSub = document.getElementById('homeBloatSub');
     if (homeBloatSub) {
       homeBloatSub.textContent = selected.bloat.size > 0
-        ? `${selected.bloat.size} app${selected.bloat.size === 1 ? '' : 's'} queued to remove`
+        ? `${selected.bloat.size} app${selected.bloat.size === 1 ? '' : 's'} queued`
         : (recBloat.length > 0
-          ? `${recBloat.length} preinstalled app${recBloat.length === 1 ? '' : 's'}${recBloatBytes > 0 ? ` \u00b7 ${formatBytes(recBloatBytes)}` : ''}`
-          : 'No recommended apps remaining');
+          ? `${recBloat.length} preinstalled app${recBloat.length === 1 ? '' : 's'}`
+          : 'No recommended bloat');
     }
-    setAreaMeta(
+    setModuleIndicator(
       document.getElementById('homeBloatCount'),
-      selected.bloat.size > 0 ? `${selected.bloat.size} queued` : `${recBloat.length}`,
-      selected.bloat.size === 0 && recBloat.length === 0
+      selected.bloat.size === 0 && recBloat.length === 0,
+      selected.bloat.size > 0
     );
 
     const homeSpaceSub = document.getElementById('homeSpaceSub');
@@ -2257,13 +2411,13 @@
     );
     if (homeSpaceSub) {
       homeSpaceSub.textContent = selected.space.size > 0
-        ? `${formatBytes(selSpaceBytes)} queued to clean`
-        : (spaceTotalBytes > 0 ? `${formatBytes(spaceTotalBytes)} of caches` : 'All tracked caches are clean');
+        ? `${formatBytes(selSpaceBytes)} reclaimable`
+        : (spaceTotalBytes > 0 ? `${formatBytes(spaceTotalBytes)} reclaimable` : 'Caches clean');
     }
-    setAreaMeta(
+    setModuleIndicator(
       document.getElementById('homeSpaceCount'),
-      selected.space.size > 0 ? formatBytes(selSpaceBytes) : formatBytes(spaceTotalBytes),
-      selected.space.size === 0 && spaceTotalBytes <= 0
+      selected.space.size === 0 && spaceTotalBytes <= 0,
+      selected.space.size > 0
     );
 
     const homeEdgeSub = document.getElementById('homeEdgeSub');
@@ -2271,25 +2425,25 @@
       homeEdgeSub.textContent = selected.edge.size > 0
         ? `${selected.edge.size} component${selected.edge.size === 1 ? '' : 's'} queued`
         : (edgeInstalled.length > 0
-          ? `Installed \u00b7 ${recEdgeBytes > 0 ? `${formatBytes(recEdgeBytes)} removable` : 'can be removed'}`
+          ? (recEdgeBytes > 0 ? `${formatBytes(recEdgeBytes)} removable` : 'Installed')
           : 'Already removed');
     }
-    setAreaMeta(
+    setModuleIndicator(
       document.getElementById('homeEdgeCount'),
-      selected.edge.size > 0 ? `${selected.edge.size} queued` : (recEdge.length > 0 ? `${recEdge.length}` : ''),
-      selected.edge.size === 0 && edgeInstalled.length === 0
+      selected.edge.size === 0 && edgeInstalled.length === 0,
+      selected.edge.size > 0
     );
 
     const homeTweaksSub = document.getElementById('homeTweaksSub');
     if (homeTweaksSub) {
       homeTweaksSub.textContent = selected.tweaks.size > 0
-        ? `${selected.tweaks.size} queued \u00b7 ${appliedTweaks} of ${totalTweaks} applied`
-        : `${appliedTweaks} of ${totalTweaks} applied`;
+        ? `${appliedTweaks}/${totalTweaks} on \u00b7 ${selected.tweaks.size} queued`
+        : `${appliedTweaks}/${totalTweaks} protections on`;
     }
-    setAreaMeta(
+    setModuleIndicator(
       document.getElementById('homeTweaksCount'),
-      selected.tweaks.size > 0 ? `${selected.tweaks.size} queued` : `${recTweaks.length}`,
-      selected.tweaks.size === 0 && recTweaks.length === 0
+      selected.tweaks.size === 0 && recTweaks.length === 0,
+      selected.tweaks.size > 0
     );
 
     // Storage page total line
@@ -2300,12 +2454,16 @@
         : 'All tracked caches are clean';
     }
 
-    // Left nav plain counts
+    // Left nav mono badges
     const setNavCount = (id, text) => {
       const el = document.getElementById(id);
       if (el) el.textContent = text;
     };
-    setNavCount('navBadgeHealth', `${overallHealthScore}`);
+    const healthBadgeEl = document.getElementById('navBadgeHealth');
+    if (healthBadgeEl) {
+      healthBadgeEl.textContent = `${overallHealthScore}`;
+      healthBadgeEl.className = `nav-count nav-count-health${overallHealthScore >= 80 ? '' : (overallHealthScore >= 60 ? ' is-warn' : ' is-danger')}`;
+    }
     setNavCount('navBadgePerf', selected.performance.size > 0 ? `${selected.performance.size}` : (recPerf.length > 0 ? `${recPerf.length}` : ''));
     setNavCount('navBadgeTweaks', totalTweaks > 0 ? `${appliedTweaks}/${totalTweaks}` : '');
     setNavCount('navBadgeBloat', selected.bloat.size > 0 ? `${selected.bloat.size}` : (bloatInstalled.length > 0 ? `${bloatInstalled.length}` : ''));
@@ -2368,16 +2526,19 @@
     const hasExtraDetails = Boolean(meta.why || fullDesc || reason || extraMeta);
 
     const card = document.createElement('div');
-    card.className = 'setting-card';
+    card.className = 'setting-card spotlight-surface';
     card.dataset.expanded = 'false';
     card.dataset.itemId = String(item.id || '');
     card.dataset.group = groupKey;
 
-    const statusCls = meta.statusKind === 'warn'
-      ? ' is-optional'
-      : (meta.statusKind === 'advanced' ? ' is-advanced' : '');
+    const statusCls = meta.statusKind === 'done'
+      ? ' is-done'
+      : (meta.statusKind === 'warn' ? ' is-optional' : (meta.statusKind === 'advanced' ? ' is-advanced' : ''));
+    const statusInner = meta.statusKind === 'done'
+      ? `<span class="status-pill-dot" aria-hidden="true"></span>${escapeHtml(meta.statusLabel)}`
+      : escapeHtml(meta.statusLabel);
     const statusMarkup = meta.statusLabel
-      ? `<span class="row-status${statusCls}">${meta.statusKind === 'done' ? CHECK_SVG : ''}${escapeHtml(meta.statusLabel)}</span>`
+      ? `<span class="row-status${statusCls}">${statusInner}</span>`
       : '';
 
     const sizeMarkup = sizeLabel
@@ -2388,36 +2549,45 @@
     const switchStateText = isApplied
       ? (isChecked ? 'Re-apply' : 'Active')
       : (isChecked ? 'On' : 'Off');
+    const switchOnCls = (switchStateText === 'On' || switchStateText === 'Re-apply') ? ' is-on' : '';
     const controlMarkup = controlType === 'checkbox'
       ? `<input type="checkbox" class="fluent-checkbox" ${isChecked ? 'checked' : ''} aria-label="Select ${escapeHtml(meta.title)}" />`
       : `<label class="switch-control">
-           <span class="switch-state" aria-hidden="true">${switchStateText}</span>
+           <span class="switch-state${switchOnCls}" aria-hidden="true">${switchStateText}</span>
            <input type="checkbox" switch data-applied="${isApplied}" ${isChecked ? 'checked' : ''} aria-label="Select ${escapeHtml(meta.title)}" />
          </label>`;
 
     const expanderBtnMarkup = hasExtraDetails
-      ? `<button type="button" class="setting-expander-btn" aria-expanded="false" aria-controls="${panelId}" aria-label="What this changes: ${escapeHtml(meta.title)}" title="What this changes"><span class="setting-expander-label">What this changes</span>${CHEVRON_DOWN_SVG}</button>`
+      ? `<button type="button" class="setting-expander-btn" aria-expanded="false" aria-controls="${panelId}" aria-label="Details: ${escapeHtml(meta.title)}" title="Details"><span class="setting-expander-label">Details</span>${CHEVRON_DOWN_SVG}</button>`
       : '';
 
-    const techLines = [];
+    const techCodeParts = [];
+    if (fullDesc && fullDesc !== meta.why) techCodeParts.push(fullDesc);
+    if (extraMeta) techCodeParts.push(extraMeta);
+
+    const techMetaLines = [];
     if (item.name && item.name !== meta.title) {
-      techLines.push(`<div class="setting-why-meta"><span class="setting-why-tech-label">Windows setting:</span>${escapeHtml(item.name)}</div>`);
-    }
-    if (fullDesc && fullDesc !== meta.why) {
-      techLines.push(`<div class="setting-why-meta"><span class="setting-why-tech-label">Technical detail:</span>${escapeHtml(fullDesc)}</div>`);
+      techMetaLines.push(`<div class="setting-tech-meta"><strong>Windows setting:</strong>${escapeHtml(item.name)}</div>`);
     }
     if (reason && reason !== fullDesc && reason !== meta.why) {
-      techLines.push(`<div class="setting-why-meta"><span class="setting-why-tech-label">Profile note:</span>${escapeHtml(reason)}</div>`);
+      techMetaLines.push(`<div class="setting-tech-meta"><strong>Profile note:</strong>${escapeHtml(reason)}</div>`);
     }
-    if (extraMeta) {
-      techLines.push(`<div class="setting-why-meta">${escapeHtml(extraMeta)}</div>`);
-    }
+    const hasTechCol = Boolean(techCodeParts.length || techMetaLines.length);
 
     const expanderBodyMarkup = hasExtraDetails
       ? `<div class="setting-why-note" id="${panelId}" data-expanded="false" inert>
-           <div class="setting-why-inner">
-             ${meta.why ? `<div class="setting-why-plain">${escapeHtml(meta.why)}</div>` : ''}
-             ${techLines.length ? `<div class="setting-why-tech-block">${techLines.join('')}</div>` : ''}
+           <div class="setting-why-drawer-wrap">
+             <div class="setting-why-inner${hasTechCol ? '' : ' is-single'}">
+               <div class="setting-why-col">
+                 <span class="setting-why-heading">Why this helps first-timers</span>
+                 <p class="setting-why-plain">${escapeHtml(meta.why || fullDesc)}</p>
+               </div>
+               ${hasTechCol ? `<div class="setting-why-tech-block">
+                 <span class="setting-why-tech-heading">Technical detail</span>
+                 ${techCodeParts.map((t) => `<code class="setting-tech-code">${escapeHtml(t)}</code>`).join('')}
+                 ${techMetaLines.join('')}
+               </div>` : ''}
+             </div>
            </div>
          </div>`
       : '';
@@ -2449,6 +2619,7 @@
         expBtn.setAttribute('aria-expanded', String(next));
         expNote.dataset.expanded = String(next);
         card.dataset.expanded = String(next);
+        card.classList.toggle('is-expanded', next);
         if (next) expNote.removeAttribute('inert');
         else expNote.setAttribute('inert', '');
       });
@@ -2488,15 +2659,15 @@
       if (!g.items.length) return;
       const section = document.createElement('section');
       section.className = 'settings-group';
-      const title = document.createElement('h3');
-      title.className = 'settings-group-title';
-      title.textContent = g.title;
-      section.appendChild(title);
+      const head = document.createElement('div');
+      head.className = 'settings-group-head';
+      head.innerHTML = `<span class="settings-group-icon">${GROUP_ICON_SVGS[g.key] || GROUP_ICON_SVGS.other}</span><h3 class="settings-group-title">${escapeHtml(g.title)}</h3>`;
+      section.appendChild(head);
 
-      const stack = document.createElement('div');
-      stack.className = 'card-stack';
+      const grid = document.createElement('div');
+      grid.className = 'settings-bento-grid';
       g.items.forEach((p) => {
-        stack.appendChild(createSettingCard({
+        grid.appendChild(createSettingCard({
           item: p,
           prefix: 'perf',
           groupKey: 'performance',
@@ -2506,7 +2677,7 @@
           targetSet: selected.performance
         }));
       });
-      section.appendChild(stack);
+      section.appendChild(grid);
       container.appendChild(section);
     });
     syncPresetBarUI('performance');
@@ -2571,16 +2742,16 @@
     for (const [cat, list] of byCategory.entries()) {
       const section = document.createElement('section');
       section.className = 'settings-group';
-      const h3 = document.createElement('h3');
-      h3.className = 'settings-group-title';
-      h3.textContent = cat.replace(/Slop/gi, 'apps').replace(/Nagware/gi, 'prompts');
-      section.appendChild(h3);
+      const head = document.createElement('div');
+      head.className = 'settings-group-head';
+      head.innerHTML = `<span class="settings-group-icon">${GROUP_ICON_SVGS.apps}</span><h3 class="settings-group-title">${escapeHtml(cat.replace(/Slop/gi, 'apps').replace(/Nagware/gi, 'prompts'))}</h3>`;
+      section.appendChild(head);
 
-      const stack = document.createElement('div');
-      stack.className = 'card-stack';
+      const grid = document.createElement('div');
+      grid.className = 'settings-bento-grid';
       list.forEach((b) => {
         const sizeBytes = Number(b.size) || 0;
-        stack.appendChild(createSettingCard({
+        grid.appendChild(createSettingCard({
           item: b,
           prefix: 'bloat',
           groupKey: 'bloat',
@@ -2592,7 +2763,7 @@
           targetSet: selected.bloat
         }));
       });
-      section.appendChild(stack);
+      section.appendChild(grid);
       container.appendChild(section);
     }
     syncPresetBarUI('bloat');
@@ -2891,6 +3062,13 @@
       hostEl.innerHTML = `
         <div class="chart-canvas-wrap" data-chart-id="${escapeHtml(chartId)}">
           <svg class="chart-svg" viewBox="0 0 ${W} ${H}" role="img" aria-label="${escapeHtml(ariaLabel)}">
+            <defs>
+              <linearGradient id="chartCrimsonArea" x1="0%" y1="0%" x2="0%" y2="100%">
+                <stop offset="0%" stop-color="#FF535A" stop-opacity="0.32" />
+                <stop offset="55%" stop-color="#E4283D" stop-opacity="0.14" />
+                <stop offset="100%" stop-color="#D91E36" stop-opacity="0.01" />
+              </linearGradient>
+            </defs>
             <text class="chart-axis-label" data-axis="top" x="${x0 - 8}" y="${yTop + 4}" text-anchor="end"></text>
             <text class="chart-axis-label" data-axis="mid" x="${x0 - 8}" y="${yMid + 4}" text-anchor="end"></text>
             <text class="chart-axis-label" data-axis="bot" x="${x0 - 8}" y="${yBot + 4}" text-anchor="end"></text>
@@ -2898,12 +3076,12 @@
             <line x1="${x0}" y1="${yMid}" x2="${x1}" y2="${yMid}" class="spark-grid-line" />
             <line x1="${x0}" y1="${yBot}" x2="${x1}" y2="${yBot}" class="spark-grid-line" />
             <text class="chart-empty-label" x="${(x0 + x1) / 2}" y="${yMid + 4}" text-anchor="middle" hidden></text>
-            <polygon class="spark-area" fill="var(--accent-text)" points="" hidden />
+            <polygon class="spark-area" fill="url(#chartCrimsonArea)" points="" hidden />
             <polyline class="spark-line-secondary" stroke="var(--text-3)" points="" hidden />
-            <polyline class="spark-line" stroke="var(--accent-text)" points="" hidden />
-            <circle class="spark-last-dot" cx="0" cy="0" r="3" fill="var(--accent-text)" hidden />
+            <polyline class="spark-line" stroke="var(--crimson-glow)" points="" hidden />
+            <circle class="spark-last-dot" cx="0" cy="0" r="4" fill="var(--crimson-glow)" stroke="var(--surface-lowest)" stroke-width="1.5" hidden />
             <line class="chart-crosshair" x1="0" y1="${yTop}" x2="0" y2="${yBot}" hidden />
-            <circle class="chart-hover-dot" cx="0" cy="0" r="3.5" fill="var(--accent-text)" hidden />
+            <circle class="chart-hover-dot" cx="0" cy="0" r="4" fill="var(--crimson-glow)" stroke="var(--on-accent)" stroke-width="1.5" hidden />
             <circle class="chart-hover-dot-secondary" cx="0" cy="0" r="3" fill="var(--text-3)" hidden />
           </svg>
           <div class="chart-tooltip" hidden aria-hidden="true"></div>
@@ -3191,7 +3369,7 @@
         const s = Math.min(100, Math.max(0, Math.round(Number(item.score) || 0)));
         const tone = scoreTone(s);
         const valCls = tone === 'ok' ? '' : ` tone-${tone}`;
-        const barCls = tone === 'danger' ? ' tone-danger' : '';
+        const barCls = tone === 'ok' ? '' : ` tone-${tone}`;
         return `
           <div class="subsystem-row">
             <div class="subsystem-top">
@@ -3218,7 +3396,7 @@
         valEl.className = `subsystem-val${tone === 'ok' ? '' : ` tone-${tone}`}`;
       }
       if (fillEl) {
-        fillEl.className = `subsystem-bar-fill${tone === 'danger' ? ' tone-danger' : ''}`;
+        fillEl.className = `subsystem-bar-fill${tone === 'ok' ? '' : ` tone-${tone}`}`;
         fillEl.style.setProperty('--bar-pct', `${s}%`);
       }
     }
@@ -4323,6 +4501,7 @@
         expBtn.setAttribute('aria-expanded', 'true');
         expNote.dataset.expanded = 'true';
         card.dataset.expanded = 'true';
+        card.classList.add('is-expanded');
         expNote.removeAttribute('inert');
       }
       const focusTarget = card.querySelector('input[type="checkbox"]') || expBtn || card;
@@ -4850,25 +5029,33 @@
       }
     });
 
-    // Dismissible Beginner Guide Card on Home
-    const guideCard = document.getElementById('beginnerGuideCard');
-    const btnShowGuide = document.getElementById('btnShowGuide');
-    const syncGuideVisibility = (dismissed) => {
-      if (guideCard) guideCard.hidden = dismissed;
-      if (btnShowGuide) btnShowGuide.hidden = !dismissed;
-    };
-    let guideDismissed = false;
-    try {
-      guideDismissed = localStorage.getItem('winpurge-guide-dismissed') === '1';
-    } catch (_) {}
-    syncGuideVisibility(guideDismissed);
-    document.getElementById('btnDismissGuide')?.addEventListener('click', () => {
-      try { localStorage.setItem('winpurge-guide-dismissed', '1'); } catch (_) {}
-      syncGuideVisibility(true);
-    });
-    btnShowGuide?.addEventListener('click', () => {
-      try { localStorage.removeItem('winpurge-guide-dismissed'); } catch (_) {}
-      syncGuideVisibility(false);
+    // Cursor-following subtle radial crimson spotlight on bento cards
+    document.addEventListener('pointermove', (e) => {
+      const card = e.target.closest('.spotlight-surface');
+      if (!card) return;
+      const rect = card.getBoundingClientRect();
+      card.style.setProperty('--mx', `${(e.clientX - rect.left).toFixed(1)}px`);
+      card.style.setProperty('--my', `${(e.clientY - rect.top).toFixed(1)}px`);
+    }, { passive: true });
+
+    // Home telemetry bento tiles jump directly to Health monitor device
+    document.querySelectorAll('.telemetry-tile[data-health-jump]').forEach((tile) => {
+      const go = (focusHeading) => {
+        const dev = tile.dataset.healthJump;
+        if (dev) activeHealthDevice = dev;
+        switchTab('tab-health', { focusHeading });
+      };
+      tile.addEventListener('click', (e) => {
+        if (e.target.closest('#btnFlushRamTop')) return;
+        go(e.detail === 0);
+      });
+      tile.addEventListener('keydown', (e) => {
+        if (e.target.closest('button')) return;
+        if (e.key === 'Enter' || e.key === ' ') {
+          e.preventDefault();
+          go(true);
+        }
+      });
     });
 
     // Home 4-Card Goal Picker

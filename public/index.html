@@ -21,20 +21,28 @@
 </head>
 <body>
   <div class="app-shell">
-    <!-- Left Navigation Pane (280px desktop, 48px icon rail at <=640px) -->
+    <!-- Left Navigation Rail (240px desktop, 56px icon rail at <=680px) -->
     <aside class="nav-pane" id="railSidebar" aria-label="App navigation">
       <div class="nav-brand">
-        <img src="/logo.png" alt="WinPurge" width="24" height="24" class="brand-logo" />
+        <div class="brand-emblem" aria-hidden="true">
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none">
+            <path d="M12 2L4 5.5V11.5C4 16.8 7.4 21.6 12 23C16.6 21.6 20 16.8 20 11.5V5.5L12 2Z" stroke="currentColor" stroke-width="1.8" class="brand-shield-stroke" />
+            <path d="M13.2 6.5L8.5 13H12L10.8 17.5L15.5 11H12L13.2 6.5Z" class="brand-bolt-fill" />
+          </svg>
+        </div>
         <div class="brand-copy">
           <div class="brand-title">WinPurge</div>
-          <button class="admin-link" id="adminBadge" type="button" aria-disabled="true" title="Checking privileges">
-            <span id="adminBadgeText">Checking</span>
-          </button>
+          <div class="brand-status-row">
+            <span class="status-dot" id="adminStatusDot" role="status" aria-label="Checking privileges"></span>
+            <button class="admin-link" id="adminBadge" type="button" aria-disabled="true" title="Checking privileges">
+              <span id="adminBadgeText">Checking</span>
+            </button>
+          </div>
         </div>
       </div>
 
       <button class="nav-search-btn" id="btnOpenQuickFind" type="button" aria-label="Search settings and apps (Ctrl+K)" title="Search settings &amp; apps (Ctrl+K)">
-        <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+        <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
           <circle cx="11" cy="11" r="7" />
           <path d="m20 20-3.5-3.5" />
         </svg>
@@ -46,7 +54,7 @@
         <div class="nav-group" role="presentation">
           <button class="nav-tab active" id="navTabHome" data-tab="tab-home" type="button" role="tab" aria-selected="true" aria-controls="tab-home" tabindex="0" title="Home" aria-label="Home">
             <span class="nav-tab-label">
-              <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
                 <path d="M3 10.5 12 3l9 7.5" />
                 <path d="M5 9.5V20h14V9.5" />
               </svg>
@@ -56,21 +64,18 @@
 
           <button class="nav-tab" id="navTabHealth" data-tab="tab-health" type="button" role="tab" aria-selected="false" aria-controls="tab-health" tabindex="-1" title="Health" aria-label="Health">
             <span class="nav-tab-label">
-              <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                <polyline points="22 12 18 12 15 21 9 3 6 12 2 12" />
+              <svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z" />
+                <path d="M8.5 12h2l1.2-2.5 1.8 5 1.2-2.5h1.8" />
               </svg>
               <span class="nav-text">Health</span>
             </span>
-            <span class="nav-count" id="navBadgeHealth"></span>
+            <span class="nav-count nav-count-health" id="navBadgeHealth"></span>
           </button>
-        </div>
 
-        <div class="nav-group-label" aria-hidden="true">Customize</div>
-
-        <div class="nav-group" role="presentation">
           <button class="nav-tab" id="navTabPerf" data-tab="tab-perf" type="button" role="tab" aria-selected="false" aria-controls="tab-perf" tabindex="-1" title="Performance" aria-label="Performance">
             <span class="nav-tab-label">
-              <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
                 <path d="M12 14 16 8" />
                 <path d="M4.6 18a9 9 0 1 1 14.8 0" />
               </svg>
@@ -81,8 +86,10 @@
 
           <button class="nav-tab" id="navTabTweaks" data-tab="tab-tweaks" type="button" role="tab" aria-selected="false" aria-controls="tab-tweaks" tabindex="-1" title="Privacy" aria-label="Privacy">
             <span class="nav-tab-label">
-              <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z" />
+              <svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <path d="M17.94 17.94A10.07 10.07 0 0 1 12 20c-7 0-11-8-11-8a18.45 18.45 0 0 1 5.06-5.94" />
+                <path d="M9.9 4.24A9.12 9.12 0 0 1 12 4c7 0 11 8 11 8a18.5 18.5 0 0 1-2.16 3.19" />
+                <path d="m1 1 22 22" />
               </svg>
               <span class="nav-text">Privacy</span>
             </span>
@@ -91,11 +98,11 @@
 
           <button class="nav-tab" id="navTabBloat" data-tab="tab-bloat" type="button" role="tab" aria-selected="false" aria-controls="tab-bloat" tabindex="-1" title="Apps" aria-label="Apps">
             <span class="nav-tab-label">
-              <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                <rect x="4" y="4" width="6" height="6" rx="1" />
-                <rect x="14" y="4" width="6" height="6" rx="1" />
-                <rect x="4" y="14" width="6" height="6" rx="1" />
-                <rect x="14" y="14" width="6" height="6" rx="1" />
+              <svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <rect x="4" y="4" width="6" height="6" rx="1.5" />
+                <rect x="14" y="4" width="6" height="6" rx="1.5" />
+                <rect x="4" y="14" width="6" height="6" rx="1.5" />
+                <rect x="14" y="14" width="6" height="6" rx="1.5" />
               </svg>
               <span class="nav-text">Apps</span>
             </span>
@@ -104,7 +111,7 @@
 
           <button class="nav-tab" id="navTabEdge" data-tab="tab-edge" type="button" role="tab" aria-selected="false" aria-controls="tab-edge" tabindex="-1" title="Microsoft Edge" aria-label="Microsoft Edge">
             <span class="nav-tab-label">
-              <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
                 <circle cx="12" cy="12" r="9" />
                 <path d="M5.6 15.5c2.2 1.2 5.4 1.3 8.1.3 3.2-1.1 5.3-3.5 5.3-5.8 0-3-3.1-5.5-7-5.5-3.4 0-6.2 2.1-6.8 5" />
               </svg>
@@ -115,7 +122,7 @@
 
           <button class="nav-tab" id="navTabSpace" data-tab="tab-space" type="button" role="tab" aria-selected="false" aria-controls="tab-space" tabindex="-1" title="Storage" aria-label="Storage">
             <span class="nav-tab-label">
-              <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
                 <ellipse cx="12" cy="6" rx="8" ry="3" />
                 <path d="M4 6v6c0 1.7 3.6 3 8 3s8-1.3 8-3V6" />
                 <path d="M4 12v6c0 1.7 3.6 3 8 3s8-1.3 8-3v-6" />
@@ -131,7 +138,7 @@
         <div class="nav-group nav-group-bottom" role="presentation">
           <button class="nav-tab" id="navTabSettings" data-tab="tab-settings" type="button" role="tab" aria-selected="false" aria-controls="tab-settings" tabindex="-1" title="Settings" aria-label="Settings">
             <span class="nav-tab-label">
-              <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
                 <circle cx="12" cy="12" r="3" />
                 <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09a1.65 1.65 0 0 0-1-1.51 1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09a1.65 1.65 0 0 0 1.51-1 1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33h.01a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51h.01a1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82v.01a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z" />
               </svg>
@@ -142,7 +149,7 @@
       </nav>
     </aside>
 
-    <!-- Main Stage -->
+    <!-- Main Workspace -->
     <main class="main-pane" id="mainPane">
       <!-- InfoBars -->
       <div class="info-bar" id="adminElevationBanner" hidden role="alert">
@@ -169,7 +176,7 @@
 
       <div class="info-bar" id="homeResultBanner" hidden role="status" aria-live="polite">
         <div class="info-bar-copy">
-          <svg viewBox="0 0 16 16" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <svg viewBox="0 0 16 16" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
             <path d="M3.5 8.5 6.5 11.5 12.5 4.5" />
           </svg>
           <span class="info-bar-text" id="homeResultText">Done.</span>
@@ -177,256 +184,339 @@
         <div class="info-bar-actions">
           <button class="btn-link" id="btnOpenLogFromBanner" type="button">View log</button>
           <button class="btn-icon-dismiss" id="btnDismissResultBanner" type="button" aria-label="Dismiss message" title="Dismiss">
-            <svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" aria-hidden="true">
+            <svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" aria-hidden="true">
               <path d="m4 4 8 8M12 4l-8 8" />
             </svg>
           </button>
         </div>
       </div>
 
-      <!-- TAB 1: HOME (Guided Optimize flow) -->
+      <!-- TAB 1: HOME (Stitch 5-Zone Crimson Bento Overview) -->
       <section class="tab-panel active" id="tab-home" role="tabpanel" aria-labelledby="navTabHome">
-        <header class="page-header">
-          <div class="page-header-copy">
-            <h2 class="page-title" id="profileName" tabindex="-1">Your PC</h2>
-            <p class="page-subtitle" id="sysOsLabel">Scanning system configuration...</p>
+        <!-- Zone 1: Top Rig Identity Bar -->
+        <header class="home-identity-bar">
+          <div class="home-identity-left">
+            <h2 class="page-title home-title" tabindex="-1">System Overview</h2>
+            <span class="rig-spec-pill" title="Detected system profile &amp; hardware">
+              <span id="profileName">Your PC</span>
+              <span class="rig-pill-sep" aria-hidden="true">&middot;</span>
+              <span id="sysOsLabel">Scanning system configuration&hellip;</span>
+            </span>
           </div>
-          <div class="page-actions">
-            <button class="btn-link" id="btnShowGuide" type="button" hidden>How it works</button>
-            <button class="btn btn-standard" id="btnRescan" type="button">
-              <span id="btnRescanText">Rescan</span>
-            </button>
+          <div class="safety-status-pill is-safe" id="homeSafetyPill" role="status">
+            <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z" />
+              <path d="m9 12 2 2 4-4" />
+            </svg>
+            <span id="homeSafetyPillText">Restore point ready</span>
           </div>
         </header>
 
-        <!-- Dismissible 3-step Beginner Reassurance Strip -->
-        <aside class="guide-card" id="beginnerGuideCard" aria-label="New to PC optimization">
-          <div class="guide-head">
-            <span class="guide-heading">New to PC optimization?</span>
-            <button class="btn-icon-dismiss" id="btnDismissGuide" type="button" aria-label="Dismiss guide" title="Dismiss">
-              <svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" aria-hidden="true">
-                <path d="m4 4 8 8M12 4l-8 8" />
+        <!-- Zone 2: Hero Centerpiece (12-col Crimson Spotlight Card) -->
+        <section class="hero-crimson-glow inset-highlight spotlight-surface" aria-label="Optimization summary">
+          <div class="hero-dial-col">
+            <div class="rig-dial">
+              <svg viewBox="0 0 200 200" class="rig-dial-svg" aria-hidden="true">
+                <defs>
+                  <linearGradient id="crimsonArc" x1="0%" y1="0%" x2="100%" y2="100%">
+                    <stop offset="0%" stop-color="#FF535A" />
+                    <stop offset="55%" stop-color="#E4283D" />
+                    <stop offset="100%" stop-color="#92001C" />
+                  </linearGradient>
+                </defs>
+                <!-- Subtle rotating outer tick ring -->
+                <circle class="rig-dial-ticks" cx="100" cy="100" r="90" fill="none" stroke-width="1" stroke-dasharray="2 6" />
+                <!-- Background track -->
+                <circle class="rig-dial-track" cx="100" cy="100" r="76" fill="none" stroke-width="14" stroke-linecap="round" />
+                <!-- Current score base arc -->
+                <circle class="rig-dial-base-arc" id="homeRigBaseArc" cx="100" cy="100" r="76" fill="none" stroke-width="14" stroke-linecap="round" stroke-dasharray="477.52" stroke-dashoffset="477.52" transform="rotate(-90 100 100)" />
+                <!-- Animated projected gradient arc -->
+                <circle class="rig-dial-arc" id="homeRigArc" cx="100" cy="100" r="76" fill="none" stroke="url(#crimsonArc)" stroke-width="14" stroke-linecap="round" stroke-dasharray="477.52" stroke-dashoffset="477.52" transform="rotate(-90 100 100)" />
+                <!-- Inner obsidian core -->
+                <circle class="rig-dial-core" cx="100" cy="100" r="58" stroke-width="1" />
               </svg>
-            </button>
-          </div>
-          <ol class="guide-steps">
-            <li class="guide-step">
-              <span class="guide-step-num" aria-hidden="true">1</span>
-              <div class="guide-step-copy">
-                <span class="guide-step-title">Pick a mode</span>
-                <span class="guide-step-desc">Choose Balanced, Gaming, Privacy, or customize any section.</span>
+              <div class="rig-dial-readout">
+                <span class="rig-dial-label">Rig Score</span>
+                <span class="rig-score-val" id="homeRigScoreVal">--</span>
+                <span class="rig-score-sub" id="homeRigScoreSub">Scanning</span>
               </div>
-            </li>
-            <li class="guide-step">
-              <span class="guide-step-num" aria-hidden="true">2</span>
-              <div class="guide-step-copy">
-                <span class="guide-step-title">Review in plain English</span>
-                <span class="guide-step-desc">Nothing runs automatically. You approve every change first.</span>
-              </div>
-            </li>
-            <li class="guide-step">
-              <span class="guide-step-num" aria-hidden="true">3</span>
-              <div class="guide-step-copy">
-                <span class="guide-step-title">Easy to undo</span>
-                <span class="guide-step-desc">Creates a Windows Restore Point first, plus 1-click Restore Defaults.</span>
-              </div>
-            </li>
-          </ol>
-        </aside>
-
-        <!-- Status Hero -->
-        <div class="status-hero">
-          <div class="status-hero-copy">
-            <div class="status-hero-title" id="homeStatusTitle">Checking your PC</div>
-            <p class="status-hero-desc" id="homeStatusDesc">Scanning settings, apps, caches, and hardware configuration.</p>
-            <div class="impact-row" id="homeImpactStrip" aria-label="Estimated impact preview">
-              <span class="impact-pill">Space to free: <strong id="homeImpactSpace">0 MB</strong></span>
-              <span class="impact-pill">Est. RAM saved: <strong id="homeImpactRam">0 MB</strong></span>
-              <span class="impact-pill">Score: <strong id="homeImpactScore">--</strong></span>
             </div>
           </div>
-          <div class="status-hero-actions">
-            <button class="btn btn-standard" id="btnHomeClearQueue" type="button" hidden>Clear</button>
-            <button class="btn btn-primary" id="btnOptimizeEverythingNow" type="button">Review &amp; Optimize&hellip;</button>
-          </div>
-        </div>
 
-        <!-- 4-Card Beginner Goal Picker -->
-        <section class="group-section" aria-labelledby="goalPickerTitle">
-          <h3 class="group-title" id="goalPickerTitle">Choose how to optimize</h3>
-          <div class="goal-grid" id="goalPickerGroup" role="radiogroup" aria-label="Optimization goal">
-            <button type="button" class="goal-card" role="radio" aria-checked="false" data-goal="balanced">
-              <span class="goal-card-top">
-                <span class="goal-title">Balanced</span>
-                <span class="goal-tag">Recommended</span>
-              </span>
-              <span class="goal-desc">Safe speedups, stops ads &amp; tracking, cleans temp caches.</span>
-            </button>
-            <button type="button" class="goal-card" role="radio" aria-checked="false" data-goal="gaming">
-              <span class="goal-card-top">
-                <span class="goal-title">Gaming Boost</span>
-              </span>
-              <span class="goal-desc">Max FPS, lower input/network latency, frees background RAM &amp; caches.</span>
-            </button>
-            <button type="button" class="goal-card" role="radio" aria-checked="false" data-goal="privacy">
-              <span class="goal-card-top">
-                <span class="goal-title">Privacy &amp; No AI</span>
-              </span>
-              <span class="goal-desc">Turns off Recall, Copilot, telemetry, Start ads &amp; Bing web search.</span>
-            </button>
-            <button type="button" class="goal-card" role="radio" aria-checked="false" data-goal="cleanup">
-              <span class="goal-card-top">
-                <span class="goal-title">Disk Cleanup Only</span>
-              </span>
-              <span class="goal-desc">Frees gigabytes of leftover caches &amp; temp files without changing settings.</span>
-            </button>
-          </div>
-        </section>
+          <div class="hero-copy-col">
+            <div class="hero-text-block">
+              <h3 class="hero-headline" id="homeStatusTitle">Checking your PC</h3>
+              <p class="hero-desc" id="homeStatusDesc">
+                Scanning Windows services, GPU scheduling, privacy defaults, and temp caches. Nothing changes until you approve it.
+              </p>
+            </div>
 
-        <!-- What Optimize will do -->
-        <section class="group-section" aria-labelledby="homeAreasTitle">
-          <h3 class="group-title" id="homeAreasTitle">What Optimize will do</h3>
-          <div class="card-stack">
-            <button class="area-card" id="btnCustomizePerf" type="button">
-              <svg class="area-icon" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                <path d="M12 14 16 8" />
-                <path d="M4.6 18a9 9 0 1 1 14.8 0" />
-              </svg>
-              <span class="area-copy">
-                <span class="area-title">Performance</span>
-                <span class="area-desc" id="homePerfSub">Checking hardware optimizations...</span>
-              </span>
-              <span class="area-meta" id="homePerfCount"></span>
-              <svg class="row-chevron" viewBox="0 0 16 16" width="12" height="12" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                <path d="m6 3.5 4.5 4.5L6 12.5" />
-              </svg>
-            </button>
+            <div class="hero-impact-chips" aria-label="Estimated impact preview">
+              <div class="impact-chip">
+                <svg class="impact-chip-icon is-crimson" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <line x1="4" y1="21" x2="4" y2="14" /><line x1="4" y1="10" x2="4" y2="3" />
+                  <line x1="12" y1="21" x2="12" y2="12" /><line x1="12" y1="8" x2="12" y2="3" />
+                  <line x1="20" y1="21" x2="20" y2="16" /><line x1="20" y1="12" x2="20" y2="3" />
+                  <line x1="1" y1="14" x2="7" y2="14" /><line x1="9" y1="8" x2="15" y2="8" /><line x1="17" y1="16" x2="23" y2="16" />
+                </svg>
+                <span class="impact-chip-text" id="homeImpactChanges">0 changes ready</span>
+              </div>
 
-            <button class="area-card" id="btnCustomizeBloat" type="button">
-              <svg class="area-icon" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                <rect x="4" y="4" width="6" height="6" rx="1" />
-                <rect x="14" y="4" width="6" height="6" rx="1" />
-                <rect x="4" y="14" width="6" height="6" rx="1" />
-                <rect x="14" y="14" width="6" height="6" rx="1" />
-              </svg>
-              <span class="area-copy">
-                <span class="area-title">Apps</span>
-                <span class="area-desc" id="homeBloatSub">Scanning preinstalled apps...</span>
-              </span>
-              <span class="area-meta" id="homeBloatCount"></span>
-              <svg class="row-chevron" viewBox="0 0 16 16" width="12" height="12" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                <path d="m6 3.5 4.5 4.5L6 12.5" />
-              </svg>
-            </button>
+              <div class="impact-chip">
+                <svg class="impact-chip-icon is-primary" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <path d="M12 3v3m0 12v3M5.6 5.6l2.1 2.1m8.6 8.6 2.1 2.1M3 12h3m12 0h3M5.6 18.4l2.1-2.1m8.6-8.6 2.1-2.1" />
+                </svg>
+                <span class="impact-chip-text">
+                  <strong id="homeImpactSpace">0 MB</strong> Space to free
+                  <span class="impact-ram-inline" id="homeImpactRamWrap" hidden>&middot; <strong id="homeImpactRam">0 MB</strong> RAM</span>
+                </span>
+              </div>
 
-            <button class="area-card" id="btnCustomizeSpace" type="button">
-              <svg class="area-icon" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                <ellipse cx="12" cy="6" rx="8" ry="3" />
-                <path d="M4 6v6c0 1.7 3.6 3 8 3s8-1.3 8-3V6" />
-                <path d="M4 12v6c0 1.7 3.6 3 8 3s8-1.3 8-3v-6" />
-              </svg>
-              <span class="area-copy">
-                <span class="area-title">Storage</span>
-                <span class="area-desc" id="homeSpaceSub">Scanning cache folders...</span>
-              </span>
-              <span class="area-meta" id="homeSpaceCount"></span>
-              <svg class="row-chevron" viewBox="0 0 16 16" width="12" height="12" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                <path d="m6 3.5 4.5 4.5L6 12.5" />
-              </svg>
-            </button>
+              <div class="impact-chip">
+                <svg class="impact-chip-icon is-success" id="homeImpactSafetyIcon" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <path d="M3 12a9 9 0 1 0 3-6.7L3 8" />
+                  <path d="M3 3v5h5" />
+                  <path d="M12 7v5l3 2" />
+                </svg>
+                <span class="impact-chip-text" id="homeImpactSafety">Restore point ready</span>
+              </div>
+            </div>
 
-            <button class="area-card" id="btnCustomizeEdge" type="button">
-              <svg class="area-icon" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                <circle cx="12" cy="12" r="9" />
-                <path d="M5.6 15.5c2.2 1.2 5.4 1.3 8.1.3 3.2-1.1 5.3-3.5 5.3-5.8 0-3-3.1-5.5-7-5.5-3.4 0-6.2 2.1-6.8 5" />
-              </svg>
-              <span class="area-copy">
-                <span class="area-title">Microsoft Edge</span>
-                <span class="area-desc" id="homeEdgeSub">Checking Edge installation...</span>
-              </span>
-              <span class="area-meta" id="homeEdgeCount"></span>
-              <svg class="row-chevron" viewBox="0 0 16 16" width="12" height="12" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                <path d="m6 3.5 4.5 4.5L6 12.5" />
-              </svg>
-            </button>
-
-            <button class="area-card" id="btnCustomizeTweaks" type="button">
-              <svg class="area-icon" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z" />
-              </svg>
-              <span class="area-copy">
-                <span class="area-title">Privacy</span>
-                <span class="area-desc" id="homeTweaksSub">Checking privacy defaults...</span>
-              </span>
-              <span class="area-meta" id="homeTweaksCount"></span>
-              <svg class="row-chevron" viewBox="0 0 16 16" width="12" height="12" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                <path d="m6 3.5 4.5 4.5L6 12.5" />
-              </svg>
-            </button>
-          </div>
-        </section>
-
-        <!-- Right now -->
-        <section class="group-section" aria-labelledby="rightNowTitle">
-          <div class="group-head">
-            <h3 class="group-title" id="rightNowTitle">Right now</h3>
-            <div class="group-actions">
-              <button class="btn-link" id="btnFlushRamTop" type="button">
-                <span id="btnFlushRamTopText">Free up memory</span>
+            <div class="hero-actions">
+              <button class="btn btn-primary btn-hero" id="btnOptimizeEverythingNow" type="button">
+                <svg viewBox="0 0 24 24" width="17" height="17" fill="currentColor" aria-hidden="true">
+                  <path d="M13 2 4.5 13H11l-1 9 8.5-11H12l1-9Z" />
+                </svg>
+                <span>Review &amp; Optimize&hellip;</span>
               </button>
-              <button class="btn-link" id="btnOpenHealthFromOverview" type="button">View details</button>
-            </div>
-          </div>
-
-          <div class="settings-card stats-strip">
-            <div class="strip-cell">
-              <span class="strip-label">CPU</span>
-              <span class="strip-value" id="ovCpuVal">--%</span>
-              <span class="strip-sub" id="ovCpuSub">--</span>
-              <div class="bar-track" aria-hidden="true">
-                <div class="bar-fill" id="ovCpuBar"></div>
-              </div>
-            </div>
-
-            <div class="strip-cell" id="ovRamCard">
-              <span class="strip-label">Memory</span>
-              <span class="strip-value" id="ramRatioText">--</span>
-              <span class="strip-sub" id="ramSummarySub">--</span>
-              <div class="bar-track" aria-hidden="true">
-                <div class="bar-fill" id="ramBarUsed"></div>
-              </div>
-            </div>
-
-            <div class="strip-cell">
-              <span class="strip-label">GPU</span>
-              <span class="strip-value" id="ovGpuVal">--</span>
-              <span class="strip-sub" id="ovGpuSub">--</span>
-              <div class="bar-track" aria-hidden="true">
-                <div class="bar-fill" id="ovGpuBar"></div>
-              </div>
-            </div>
-
-            <div class="strip-cell">
-              <span class="strip-label">Health</span>
-              <span class="strip-value" id="healthScoreText">--</span>
-              <span class="strip-sub" id="healthDetailText">--</span>
-              <div class="bar-track" aria-hidden="true">
-                <div class="bar-fill" id="healthBarScore"></div>
-              </div>
+              <button class="btn btn-standard btn-hero-secondary" id="btnRescan" type="button">
+                <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <path d="M21 12a9 9 0 1 1-2.64-6.36" />
+                  <polyline points="21 3 21 9 15 9" />
+                </svg>
+                <span id="btnRescanText">Rescan</span>
+              </button>
+              <button class="btn btn-ghost btn-hero-secondary" id="btnHomeClearQueue" type="button" hidden>Clear</button>
             </div>
           </div>
         </section>
 
-        <!-- This PC -->
-        <section class="group-section" aria-labelledby="thisPcGroupTitle">
-          <h3 class="group-title" id="thisPcGroupTitle">This PC</h3>
+        <!-- Zone 3: Choose How to Optimize + Inline 3-Step Reassurance Trail -->
+        <section class="home-section" aria-labelledby="goalPickerTitle">
+          <div class="mode-section-head">
+            <h3 class="section-heading" id="goalPickerTitle">Choose how to optimize</h3>
+            <ol class="reassurance-trail" aria-label="How WinPurge works">
+              <li class="trail-step">
+                <span class="trail-num is-active" aria-hidden="true">1</span>
+                <span>Pick a mode</span>
+              </li>
+              <li class="trail-arrow" aria-hidden="true">&rarr;</li>
+              <li class="trail-step">
+                <span class="trail-num" aria-hidden="true">2</span>
+                <span>Review in plain English</span>
+              </li>
+              <li class="trail-arrow" aria-hidden="true">&rarr;</li>
+              <li class="trail-step">
+                <span class="trail-num" aria-hidden="true">3</span>
+                <span>Easy to undo</span>
+              </li>
+            </ol>
+          </div>
+
+          <div class="goal-grid" id="goalPickerGroup" role="radiogroup" aria-label="Optimization goal">
+            <button type="button" class="goal-card spotlight-surface" role="radio" aria-checked="false" data-goal="balanced">
+              <span class="goal-card-top">
+                <span class="goal-icon" aria-hidden="true">
+                  <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+                    <path d="M12 3v18M5 8h14" />
+                    <path d="m5 8-2.5 6a2.5 2.5 0 0 0 5 0L5 8Z" />
+                    <path d="m19 8-2.5 6a2.5 2.5 0 0 0 5 0L19 8Z" />
+                  </svg>
+                </span>
+                <span class="goal-active-pill">Active</span>
+              </span>
+              <span class="goal-copy">
+                <span class="goal-title">Balanced (Recommended)</span>
+                <span class="goal-desc">Best blend of frame pacing, privacy &amp; cleanup.</span>
+              </span>
+            </button>
+
+            <button type="button" class="goal-card spotlight-surface" role="radio" aria-checked="false" data-goal="gaming">
+              <span class="goal-card-top">
+                <span class="goal-icon" aria-hidden="true">
+                  <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+                    <rect x="2" y="6" width="20" height="12" rx="4" />
+                    <path d="M6 12h4M8 10v4" />
+                    <circle cx="15.5" cy="11" r="0.8" fill="currentColor" />
+                    <circle cx="17.5" cy="13" r="0.8" fill="currentColor" />
+                  </svg>
+                </span>
+                <span class="goal-active-pill">Active</span>
+              </span>
+              <span class="goal-copy">
+                <span class="goal-title">Gaming Boost</span>
+                <span class="goal-desc">Prioritizes GPU scheduling &amp; low-latency packets.</span>
+              </span>
+            </button>
+
+            <button type="button" class="goal-card spotlight-surface" role="radio" aria-checked="false" data-goal="privacy">
+              <span class="goal-card-top">
+                <span class="goal-icon" aria-hidden="true">
+                  <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+                    <rect x="4" y="11" width="16" height="10" rx="2" />
+                    <path d="M8 11V7a4 4 0 0 1 8 0v4" />
+                  </svg>
+                </span>
+                <span class="goal-active-pill">Active</span>
+              </span>
+              <span class="goal-copy">
+                <span class="goal-title">Privacy &amp; No AI</span>
+                <span class="goal-desc">Disables telemetry, Copilot &amp; ad tracking.</span>
+              </span>
+            </button>
+
+            <button type="button" class="goal-card spotlight-surface" role="radio" aria-checked="false" data-goal="cleanup">
+              <span class="goal-card-top">
+                <span class="goal-icon" aria-hidden="true">
+                  <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+                    <path d="M3 6h18M8 6V4h8v2M6 6l1 14h10l1-14" />
+                    <path d="M10 11v5M14 11v5" />
+                  </svg>
+                </span>
+                <span class="goal-active-pill">Active</span>
+              </span>
+              <span class="goal-copy">
+                <span class="goal-title">Disk Cleanup Only</span>
+                <span class="goal-desc">Clears shader &amp; temp files without altering settings.</span>
+              </span>
+            </button>
+          </div>
+        </section>
+
+        <!-- Zone 4: 4-Column Live 1Hz Hardware Telemetry Bento Grid -->
+        <section class="home-section" aria-label="Live hardware telemetry">
+          <div class="telemetry-head">
+            <span class="telemetry-caption">Live telemetry</span>
+            <button class="btn-link btn-link-sm" id="btnOpenHealthFromOverview" type="button">Open live monitor &rarr;</button>
+          </div>
+
+          <div class="telemetry-bento-grid">
+            <!-- CPU Tile with Live 1Hz Crimson Sparkline -->
+            <article class="telemetry-tile inset-highlight spotlight-surface" data-health-jump="cpu" role="button" tabindex="0" aria-label="Open CPU details in Health monitor">
+              <div class="tile-top-row">
+                <span class="tile-label">CPU</span>
+                <span class="tile-mono-tag" id="ovCpuSub">--</span>
+              </div>
+              <div class="tile-primary" id="ovCpuVal">CPU --%</div>
+              <svg id="ovCpuSparkline" viewBox="0 0 180 34" class="tile-sparkline" preserveAspectRatio="none" aria-hidden="true">
+                <defs>
+                  <linearGradient id="bentoCpuGrad" x1="0%" y1="0%" x2="0%" y2="100%">
+                    <stop offset="0%" stop-color="#E4283D" stop-opacity="0.34" />
+                    <stop offset="100%" stop-color="#D91E36" stop-opacity="0.02" />
+                  </linearGradient>
+                </defs>
+                <polygon class="bento-spark-area" fill="url(#bentoCpuGrad)" points="" />
+                <polyline class="bento-spark-line" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" points="" />
+              </svg>
+            </article>
+
+            <!-- GPU Tile -->
+            <article class="telemetry-tile inset-highlight spotlight-surface" data-health-jump="gpu" role="button" tabindex="0" aria-label="Open GPU details in Health monitor">
+              <div class="tile-top-row">
+                <span class="tile-label">GPU</span>
+                <span class="tile-mono-tag is-success" id="ovGpuStatus">Optimal</span>
+              </div>
+              <div class="tile-primary" id="ovGpuVal">GPU --</div>
+              <div class="tile-bar-track" aria-hidden="true">
+                <div class="tile-bar-fill is-crimson" id="ovGpuBar"></div>
+              </div>
+              <span class="tile-sub" id="ovGpuSub">--</span>
+            </article>
+
+            <!-- Memory Tile with Inline Free Up Memory -->
+            <article class="telemetry-tile inset-highlight spotlight-surface" id="ovRamCard" data-health-jump="memory">
+              <div class="tile-top-row">
+                <button class="tile-label tile-label-btn" type="button" data-health-jump="memory" aria-label="Open Memory details in Health monitor">Memory</button>
+                <button class="tile-action-pill" id="btnFlushRamTop" type="button">
+                  <span id="btnFlushRamTopText">Free up memory</span>
+                </button>
+              </div>
+              <div class="tile-primary" id="ramRatioText">Memory --</div>
+              <div class="tile-bar-track" aria-hidden="true">
+                <div class="tile-bar-fill is-rose" id="ramBarUsed"></div>
+              </div>
+              <span class="tile-sub" id="ramSummarySub">--</span>
+            </article>
+
+            <!-- Storage (C:) Tile -->
+            <article class="telemetry-tile inset-highlight spotlight-surface" data-health-jump="disk" role="button" tabindex="0" aria-label="Open Storage details in Health monitor">
+              <div class="tile-top-row">
+                <span class="tile-label">Storage (C:)</span>
+                <span class="tile-mono-tag" id="ovDiskTag">--</span>
+              </div>
+              <div class="tile-primary" id="ovDiskVal">Storage --</div>
+              <div class="tile-bar-track" aria-hidden="true">
+                <div class="tile-bar-fill is-crimson-glow" id="ovDiskBar"></div>
+              </div>
+              <span class="tile-sub" id="ovDiskSub">Scanning caches&hellip;</span>
+            </article>
+          </div>
+        </section>
+
+        <!-- Zone 5: 5-Column Interactive Module Bento Strip -->
+        <section class="home-section" aria-label="Optimization modules">
+          <div class="module-bento-grid">
+            <button class="module-card spotlight-surface" id="btnCustomizePerf" type="button">
+              <span class="module-card-top">
+                <span class="module-card-title">Performance</span>
+                <span class="module-card-badge" id="homePerfCount" aria-hidden="true"></span>
+              </span>
+              <span class="module-card-sub" id="homePerfSub">Checking hardware optimizations&hellip;</span>
+            </button>
+
+            <button class="module-card spotlight-surface" id="btnCustomizeBloat" type="button">
+              <span class="module-card-top">
+                <span class="module-card-title">Apps</span>
+                <span class="module-card-badge" id="homeBloatCount" aria-hidden="true"></span>
+              </span>
+              <span class="module-card-sub" id="homeBloatSub">Scanning preinstalled apps&hellip;</span>
+            </button>
+
+            <button class="module-card spotlight-surface" id="btnCustomizeSpace" type="button">
+              <span class="module-card-top">
+                <span class="module-card-title">Storage</span>
+                <span class="module-card-badge" id="homeSpaceCount" aria-hidden="true"></span>
+              </span>
+              <span class="module-card-sub" id="homeSpaceSub">Scanning cache folders&hellip;</span>
+            </button>
+
+            <button class="module-card spotlight-surface" id="btnCustomizeEdge" type="button">
+              <span class="module-card-top">
+                <span class="module-card-title">Microsoft Edge</span>
+                <span class="module-card-badge" id="homeEdgeCount" aria-hidden="true"></span>
+              </span>
+              <span class="module-card-sub" id="homeEdgeSub">Checking Edge installation&hellip;</span>
+            </button>
+
+            <button class="module-card spotlight-surface" id="btnCustomizeTweaks" type="button">
+              <span class="module-card-top">
+                <span class="module-card-title">Privacy</span>
+                <span class="module-card-badge" id="homeTweaksCount" aria-hidden="true"></span>
+              </span>
+              <span class="module-card-sub" id="homeTweaksSub">Checking privacy defaults&hellip;</span>
+            </button>
+          </div>
+        </section>
+
+        <!-- Collapsible Hardware & Profile Decisions Card -->
+        <section class="home-section" aria-labelledby="thisPcGroupTitle">
           <details class="expander-card" id="thisPcExpander">
             <summary class="expander-summary">
               <span class="expander-title-wrap">
-                <span class="expander-title">Hardware &amp; profile</span>
+                <span class="expander-title" id="thisPcGroupTitle">This PC &mdash; Hardware &amp; profile decisions</span>
                 <span class="expander-caption" id="profileTagline">Detected specifications and profile decisions</span>
               </span>
-              <svg class="expander-chevron" viewBox="0 0 16 16" width="12" height="12" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <svg class="expander-chevron" viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
                 <path d="m4 6 4 4 4-4" />
               </svg>
             </summary>
@@ -465,13 +555,17 @@
               <span class="switch-text">Live</span>
             </label>
             <button class="btn btn-standard" id="btnRefreshHealth" type="button">
+              <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <path d="M21 12a9 9 0 1 1-2.64-6.36" />
+                <polyline points="21 3 21 9 15 9" />
+              </svg>
               <span id="btnRefreshHealthText">Refresh</span>
             </button>
           </div>
         </header>
 
-        <!-- Compact Health Score Card -->
-        <div class="settings-card health-score-card">
+        <!-- Health Score Card -->
+        <div class="settings-card inset-highlight health-score-card">
           <div class="health-score-main">
             <div class="health-score-number" id="healthOverallScore">--</div>
             <div class="health-score-meta">
@@ -486,13 +580,13 @@
         <section class="group-section" aria-labelledby="perfMonitorTitle">
           <div class="group-head">
             <h3 class="group-title" id="perfMonitorTitle">Performance monitor</h3>
-            <span class="caption-text" id="healthLastUpdated">Snapshot loaded</span>
+            <span class="caption-text mono-text" id="healthLastUpdated">Snapshot loaded</span>
           </div>
 
           <div class="tm-split">
             <div class="tm-device-list" id="healthDeviceList" role="tablist" aria-orientation="vertical" aria-label="Devices"></div>
 
-            <div class="settings-card tm-detail-card" id="healthDeviceDetail" role="tabpanel" aria-labelledby="tmDeviceTitle">
+            <div class="settings-card inset-highlight tm-detail-card" id="healthDeviceDetail" role="tabpanel" aria-labelledby="tmDeviceTitle">
               <div class="tm-detail-head">
                 <div class="tm-detail-title-wrap">
                   <div class="tm-detail-title" id="tmDeviceTitle">CPU</div>
@@ -506,7 +600,6 @@
 
               <div class="tm-chart-host" id="tmDeviceChartHost"></div>
 
-              <!-- Device-specific sub-views (shown/hidden by active device) -->
               <div class="tm-subview" id="tmSubviewCpu">
                 <div class="core-matrix" id="healthCpuCores" hidden aria-label="Per-thread utilization"></div>
               </div>
@@ -547,14 +640,20 @@
         <header class="page-header">
           <div class="page-header-copy">
             <h2 class="page-title" tabindex="-1">Performance</h2>
-            <p class="page-subtitle">Safe, reversible tuning matched to your hardware.</p>
+            <p class="page-subtitle">Pick a preset tier to auto-select safe gaming and responsiveness tweaks, or customize individual switches.</p>
           </div>
           <div class="page-actions">
-            <button class="btn btn-standard" id="btnRevertDefaults" type="button">Restore defaults</button>
+            <button class="btn btn-standard" id="btnRevertDefaults" type="button">
+              <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <path d="M3 12a9 9 0 1 0 3-6.7L3 8" />
+                <path d="M3 3v5h5" />
+              </svg>
+              <span>Restore defaults</span>
+            </button>
           </div>
         </header>
 
-        <div class="preset-bar-wrap">
+        <div class="preset-bar-wrap inset-highlight">
           <div class="preset-bar-controls">
             <div class="preset-bar" id="perfPresetBar" role="radiogroup" aria-label="Performance preset mode">
               <button type="button" class="preset-btn" role="radio" aria-checked="false" data-preset="safe">Safe</button>
@@ -565,7 +664,10 @@
             </div>
             <span class="preset-custom-pill" id="perfPresetCustom" hidden>Custom</span>
           </div>
-          <span class="preset-summary" id="perfPresetSummary">Select a mode to auto-pick settings</span>
+          <div class="preset-summary-pill">
+            <span class="preset-summary-dot" aria-hidden="true"></span>
+            <span class="preset-summary" id="perfPresetSummary">Select a mode to auto-pick settings</span>
+          </div>
         </div>
 
         <div class="preset-note" id="perfAdvancedNote" hidden role="note">
@@ -584,7 +686,7 @@
           </div>
         </header>
 
-        <div class="preset-bar-wrap">
+        <div class="preset-bar-wrap inset-highlight">
           <div class="preset-bar-controls">
             <div class="preset-bar" id="privacyPresetBar" role="radiogroup" aria-label="Privacy preset mode">
               <button type="button" class="preset-btn" role="radio" aria-checked="false" data-preset="basic">Basic (No Ads)</button>
@@ -594,10 +696,13 @@
             </div>
             <span class="preset-custom-pill" id="privacyPresetCustom" hidden>Custom</span>
           </div>
-          <span class="preset-summary" id="privacyPresetSummary">Select a mode to auto-pick settings</span>
+          <div class="preset-summary-pill">
+            <span class="preset-summary-dot" aria-hidden="true"></span>
+            <span class="preset-summary" id="privacyPresetSummary">Select a mode to auto-pick settings</span>
+          </div>
         </div>
 
-        <div class="card-stack" id="tweaksCardsContainer"></div>
+        <div class="settings-bento-grid" id="tweaksCardsContainer"></div>
       </section>
 
       <!-- TAB 5: APPS -->
@@ -609,7 +714,7 @@
           </div>
         </header>
 
-        <div class="preset-bar-wrap">
+        <div class="preset-bar-wrap inset-highlight">
           <div class="preset-bar-controls">
             <div class="preset-bar" id="appsPresetBar" role="radiogroup" aria-label="Apps preset mode">
               <button type="button" class="preset-btn" role="radio" aria-checked="false" data-preset="recommended">Recommended (Safe Junk)</button>
@@ -618,7 +723,10 @@
             </div>
             <span class="preset-custom-pill" id="appsPresetCustom" hidden>Custom</span>
           </div>
-          <span class="preset-summary" id="appsPresetSummary">Select a mode to auto-pick apps</span>
+          <div class="preset-summary-pill">
+            <span class="preset-summary-dot" aria-hidden="true"></span>
+            <span class="preset-summary" id="appsPresetSummary">Select a mode to auto-pick apps</span>
+          </div>
         </div>
 
         <div class="preset-note" id="appsAdvancedNote" hidden role="note">
@@ -627,7 +735,7 @@
 
         <div class="toolbar-row">
           <search class="toolbar-search">
-            <input type="search" id="bloatSearchInput" class="fluent-textbox" aria-label="Search apps" placeholder="Search apps" />
+            <input type="search" id="bloatSearchInput" class="fluent-textbox" aria-label="Search apps" placeholder="Search apps&hellip;" />
           </search>
           <label class="switch-control">
             <span class="switch-state" id="lblInstalledOnlyState" aria-hidden="true">On</span>
@@ -651,14 +759,14 @@
           </div>
         </header>
 
-        <dl class="settings-card stats-strip inline-edge-stats" aria-label="Edge status">
+        <dl class="settings-card inset-highlight stats-strip inline-edge-stats" aria-label="Edge status">
           <div class="strip-cell"><dt class="strip-label">Builds</dt><dd class="strip-meta-val" id="edgeStatVersions">--</dd></div>
           <div class="strip-cell"><dt class="strip-label">Services</dt><dd class="strip-meta-val" id="edgeStatServices">--</dd></div>
           <div class="strip-cell"><dt class="strip-label">Processes</dt><dd class="strip-meta-val" id="edgeStatProcs">--</dd></div>
           <div class="strip-cell"><dt class="strip-label">Update lock</dt><dd class="strip-meta-val" id="edgeStatLock">--</dd></div>
         </dl>
 
-        <div class="card-stack" id="edgeCardsContainer"></div>
+        <div class="settings-bento-grid" id="edgeCardsContainer"></div>
       </section>
 
       <!-- TAB 7: STORAGE -->
@@ -673,9 +781,9 @@
           </div>
         </header>
 
-        <p class="storage-total-line" id="spaceTotalLine">Scanning caches...</p>
+        <p class="storage-total-line" id="spaceTotalLine">Scanning caches&hellip;</p>
 
-        <div class="card-stack" id="spaceCardsContainer"></div>
+        <div class="settings-bento-grid" id="spaceCardsContainer"></div>
       </section>
 
       <!-- TAB 8: SETTINGS -->
@@ -683,21 +791,21 @@
         <header class="page-header">
           <div class="page-header-copy">
             <h2 class="page-title" tabindex="-1">Settings</h2>
-            <p class="page-subtitle">Appearance, safety options, and activity log.</p>
+            <p class="page-subtitle">Appearance, safety options, presets, and activity log.</p>
           </div>
         </header>
 
         <section class="group-section" aria-labelledby="settingsAppearanceTitle">
           <h3 class="group-title" id="settingsAppearanceTitle">Appearance</h3>
           <div class="card-stack">
-            <div class="settings-card settings-row">
-              <svg class="area-icon" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <div class="settings-card inset-highlight settings-row">
+              <svg class="area-icon is-crimson" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
                 <circle cx="12" cy="12" r="4" />
                 <path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M6.3 17.7l-1.4 1.4M19.1 4.9l-1.4 1.4" />
               </svg>
               <div class="settings-row-copy">
                 <div class="settings-row-title">Theme</div>
-                <div class="settings-row-desc">Choose how WinPurge appears.</div>
+                <div class="settings-row-desc">Switch between Obsidian Crimson (dark) and Alabaster Crimson (light).</div>
               </div>
               <div class="radio-group" role="radiogroup" aria-label="Theme">
                 <label class="radio-option">
@@ -716,8 +824,8 @@
         <section class="group-section" aria-labelledby="settingsSafetyTitle">
           <h3 class="group-title" id="settingsSafetyTitle">Safety</h3>
           <div class="card-stack">
-            <label class="settings-card settings-row is-interactive">
-              <svg class="area-icon" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <label class="settings-card inset-highlight settings-row is-interactive">
+              <svg class="area-icon is-crimson" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
                 <path d="M3 12a9 9 0 1 0 3-6.7L3 8" />
                 <path d="M3 3v5h5" />
                 <path d="M12 7v5l3 2" />
@@ -732,8 +840,8 @@
               </span>
             </label>
 
-            <label class="settings-card settings-row is-interactive">
-              <svg class="area-icon" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <label class="settings-card inset-highlight settings-row is-interactive">
+              <svg class="area-icon is-crimson" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
                 <polyline points="4 17 10 11 4 5" />
                 <line x1="12" y1="19" x2="20" y2="19" />
               </svg>
@@ -747,12 +855,12 @@
               </span>
             </label>
 
-            <label class="settings-card settings-row is-interactive">
-              <svg class="area-icon" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <label class="settings-card inset-highlight settings-row is-interactive">
+              <svg class="area-icon is-crimson" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
                 <path d="M12 2v4M12 18v4M4.93 4.93l2.83 2.83M16.24 16.24l2.83 2.83M2 12h4M18 12h4" />
               </svg>
               <span class="settings-row-copy">
-                <span class="settings-row-title">Dry run — simulate only</span>
+                <span class="settings-row-title">Dry run &mdash; simulate only</span>
                 <span class="settings-row-desc">Preview steps and estimated space without modifying Windows.</span>
               </span>
               <span class="switch-control">
@@ -766,8 +874,8 @@
         <section class="group-section" aria-labelledby="settingsPresetsTitle">
           <h3 class="group-title" id="settingsPresetsTitle">Presets &amp; recovery</h3>
           <div class="card-stack">
-            <div class="settings-card settings-row">
-              <svg class="area-icon" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <div class="settings-card inset-highlight settings-row">
+              <svg class="area-icon is-crimson" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
                 <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" />
                 <polyline points="7 10 12 15 17 10" />
                 <line x1="12" y1="15" x2="12" y2="3" />
@@ -779,8 +887,8 @@
               <button class="btn btn-standard" id="btnExportPreset" type="button">Export .json</button>
             </div>
 
-            <div class="settings-card settings-row">
-              <svg class="area-icon" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <div class="settings-card inset-highlight settings-row">
+              <svg class="area-icon is-crimson" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
                 <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" />
                 <polyline points="17 8 12 3 7 8" />
                 <line x1="12" y1="3" x2="12" y2="15" />
@@ -793,8 +901,8 @@
               <input type="file" id="importPresetInput" accept=".json,application/json" hidden />
             </div>
 
-            <div class="settings-card settings-row">
-              <svg class="area-icon" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <div class="settings-card inset-highlight settings-row">
+              <svg class="area-icon is-crimson" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
                 <path d="M3 12a9 9 0 1 0 3-6.7L3 8" />
                 <path d="M3 3v5h5" />
               </svg>
@@ -811,8 +919,8 @@
         <section class="group-section" aria-labelledby="settingsActivityTitle">
           <h3 class="group-title" id="settingsActivityTitle">Activity</h3>
           <div class="card-stack">
-            <div class="settings-card settings-row">
-              <svg class="area-icon" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <div class="settings-card inset-highlight settings-row">
+              <svg class="area-icon is-crimson" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
                 <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z" />
                 <polyline points="14 2 14 8 20 8" />
                 <line x1="8" y1="13" x2="16" y2="13" />
@@ -830,11 +938,11 @@
         <section class="group-section" aria-labelledby="settingsAboutTitle">
           <h3 class="group-title" id="settingsAboutTitle">About</h3>
           <div class="card-stack">
-            <div class="settings-card settings-row">
-              <img src="/logo.png" alt="" width="20" height="20" class="brand-logo" />
+            <div class="settings-card inset-highlight settings-row">
+              <img src="/logo.png" alt="" width="24" height="24" class="brand-logo" />
               <div class="settings-row-copy">
                 <div class="settings-row-title">WinPurge</div>
-                <div class="settings-row-desc" id="settingsAboutMeta">Version 3.0 &middot; Checking privileges</div>
+                <div class="settings-row-desc mono-text" id="settingsAboutMeta">Version 3.0 &middot; Checking privileges</div>
               </div>
               <button class="btn-link" id="btnSettingsElevate" type="button" hidden>Run as administrator</button>
             </div>
@@ -843,15 +951,26 @@
       </section>
     </main>
 
-    <!-- Docked Pending Changes Bar (grid row 2, column 2; never occludes main content) -->
+    <!-- Docked Pending Changes Footer (grid row 2, column 2; never occludes content) -->
     <footer class="pending-bar" id="batchQueueDock" hidden aria-label="Pending changes">
       <div class="pending-bar-copy">
-        <span id="dockSummaryCount">0 changes selected</span>
-        <span class="meta-sep" id="dockSummarySep" aria-hidden="true" hidden>&middot;</span>
-        <span class="pending-bar-size" id="dockSummarySize" hidden></span>
+        <svg class="pending-bar-icon" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <path d="m3 12 2 2 4-4" />
+          <path d="m3 6 2 2 4-4" />
+          <path d="m3 18 2 2 4-4" />
+          <line x1="13" y1="6" x2="21" y2="6" />
+          <line x1="13" y1="12" x2="21" y2="12" />
+          <line x1="13" y1="18" x2="21" y2="18" />
+        </svg>
+        <span class="pending-bar-summary">
+          <span id="dockSummaryCount">0 changes selected</span>
+          <span class="meta-sep" id="dockSummarySep" aria-hidden="true" hidden>&middot;</span>
+          <span class="pending-bar-size" id="dockSummarySize" hidden></span>
+        </span>
+        <span class="pending-bar-safety" id="dockSafetyNote">Automatic restore point created before applying</span>
       </div>
       <div class="pending-bar-actions">
-        <button class="btn btn-standard" id="btnClearSelectionQueue" type="button">Clear</button>
+        <button class="btn btn-ghost" id="btnClearSelectionQueue" type="button">Clear</button>
         <button class="btn btn-primary" id="btnExecuteAll" type="button">
           <span id="btnExecuteText">Review&hellip;</span>
         </button>
@@ -859,7 +978,7 @@
     </footer>
   </div>
 
-  <!-- Review Changes ContentDialog (single way to apply anything) -->
+  <!-- Review Changes ContentDialog -->
   <dialog id="reviewDialog" class="content-dialog review-dialog" closedby="any" aria-labelledby="reviewDialogTitle">
     <div class="dialog-head">
       <h2 id="reviewDialogTitle" tabindex="-1">Review changes</h2>
@@ -882,7 +1001,7 @@
           <span class="review-safety-line">
             <span class="review-impact-value" id="revImpactSafety">Restore point on</span>
             <span class="review-safety-toggles">
-              <button type="button" class="btn-link-sm" id="btnQuickToggleRestore">Turn off</button>
+              <button type="button" class="btn-link-sm" id="btnQuickToggleRestore">Skip restore point</button>
               <button type="button" class="btn-link-sm" id="btnQuickToggleDryRun">Dry run</button>
             </span>
           </span>
@@ -906,13 +1025,13 @@
     <div class="qf-head">
       <h2 class="sr-only" id="quickFindTitle">Quick find</h2>
       <div class="qf-input-wrap">
-        <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+        <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
           <circle cx="11" cy="11" r="7" />
           <path d="m20 20-3.5-3.5" />
         </svg>
         <input type="search" id="quickFindInput" class="qf-input" placeholder="Search settings, apps, or problems (fps, ads, ai, ram, space)&hellip;" autocomplete="off" spellcheck="false" />
         <button type="button" class="btn-icon-dismiss" id="quickFindClear" aria-label="Close Quick Find" title="Close (Esc)">
-          <svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" aria-hidden="true">
+          <svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true">
             <path d="m4 4 8 8M12 4l-8 8" />
           </svg>
         </button>
@@ -940,7 +1059,7 @@
         <span class="console-mode" id="consoleModeTag">Ready</span>
       </div>
       <div class="console-head-right">
-        <span class="caption-text">Freed <span id="consoleFreedVal">0 MB</span></span>
+        <span class="caption-text mono-text">Freed <span id="consoleFreedVal">0 MB</span></span>
         <form method="dialog">
           <button type="submit" class="btn btn-standard" id="btnCloseConsole">Close</button>
         </form>
