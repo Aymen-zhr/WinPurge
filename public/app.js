@@ -2238,10 +2238,13 @@
     const ovGpuSub = document.getElementById('ovGpuSub');
     const gpuBarPct = gpuMetrics.loadPct !== null ? gpuMetrics.loadPct : (gpuMetrics.tempC !== null ? gpuMetrics.tempC : 0);
     if (ovGpuStatus) {
-      if (gpuMetrics.tempC !== null && gpuMetrics.tempC >= 88) {
+      if (gpuMetrics.tempC === null) {
+        ovGpuStatus.textContent = gpuMetrics.loadPct !== null ? 'Active' : 'Ready';
+        ovGpuStatus.className = 'tile-mono-tag';
+      } else if (gpuMetrics.tempC >= 88) {
         ovGpuStatus.textContent = 'Hot';
         ovGpuStatus.className = 'tile-mono-tag is-danger';
-      } else if (gpuMetrics.tempC !== null && gpuMetrics.tempC >= 78) {
+      } else if (gpuMetrics.tempC >= 78) {
         ovGpuStatus.textContent = 'Warm';
         ovGpuStatus.className = 'tile-mono-tag is-warn';
       } else {
@@ -2561,15 +2564,16 @@
       ? `<button type="button" class="setting-expander-btn" aria-expanded="false" aria-controls="${panelId}" aria-label="Details: ${escapeHtml(meta.title)}" title="Details"><span class="setting-expander-label">Details</span>${CHEVRON_DOWN_SVG}</button>`
       : '';
 
+    const whyText = meta.why || fullDesc;
     const techCodeParts = [];
-    if (fullDesc && fullDesc !== meta.why) techCodeParts.push(fullDesc);
-    if (extraMeta) techCodeParts.push(extraMeta);
+    if (fullDesc && fullDesc !== whyText) techCodeParts.push(fullDesc);
+    if (extraMeta && extraMeta !== whyText && extraMeta !== fullDesc) techCodeParts.push(extraMeta);
 
     const techMetaLines = [];
     if (item.name && item.name !== meta.title) {
       techMetaLines.push(`<div class="setting-tech-meta"><strong>Windows setting:</strong>${escapeHtml(item.name)}</div>`);
     }
-    if (reason && reason !== fullDesc && reason !== meta.why) {
+    if (reason && reason !== fullDesc && reason !== whyText) {
       techMetaLines.push(`<div class="setting-tech-meta"><strong>Profile note:</strong>${escapeHtml(reason)}</div>`);
     }
     const hasTechCol = Boolean(techCodeParts.length || techMetaLines.length);
@@ -2580,7 +2584,7 @@
              <div class="setting-why-inner${hasTechCol ? '' : ' is-single'}">
                <div class="setting-why-col">
                  <span class="setting-why-heading">Why this helps first-timers</span>
-                 <p class="setting-why-plain">${escapeHtml(meta.why || fullDesc)}</p>
+                 <p class="setting-why-plain">${escapeHtml(whyText)}</p>
                </div>
                ${hasTechCol ? `<div class="setting-why-tech-block">
                  <span class="setting-why-tech-heading">Technical detail</span>
@@ -3057,13 +3061,16 @@
     const yMid = (yTop + yBot) / 2;
     const cap = Math.max(0.01, Number(maxVal) || 100);
 
+    const safeChartId = String(chartId || 'chart').replace(/[^a-zA-Z0-9_-]/g, '');
+    const gradId = `chartCrimsonArea-${safeChartId}`;
+
     let wrap = hostEl.querySelector('.chart-canvas-wrap');
     if (!wrap) {
       hostEl.innerHTML = `
         <div class="chart-canvas-wrap" data-chart-id="${escapeHtml(chartId)}">
           <svg class="chart-svg" viewBox="0 0 ${W} ${H}" role="img" aria-label="${escapeHtml(ariaLabel)}">
             <defs>
-              <linearGradient id="chartCrimsonArea" x1="0%" y1="0%" x2="0%" y2="100%">
+              <linearGradient id="${gradId}" x1="0%" y1="0%" x2="0%" y2="100%">
                 <stop offset="0%" stop-color="#FF535A" stop-opacity="0.32" />
                 <stop offset="55%" stop-color="#E4283D" stop-opacity="0.14" />
                 <stop offset="100%" stop-color="#D91E36" stop-opacity="0.01" />
@@ -3076,7 +3083,7 @@
             <line x1="${x0}" y1="${yMid}" x2="${x1}" y2="${yMid}" class="spark-grid-line" />
             <line x1="${x0}" y1="${yBot}" x2="${x1}" y2="${yBot}" class="spark-grid-line" />
             <text class="chart-empty-label" x="${(x0 + x1) / 2}" y="${yMid + 4}" text-anchor="middle" hidden></text>
-            <polygon class="spark-area" fill="url(#chartCrimsonArea)" points="" hidden />
+            <polygon class="spark-area" fill="url(#${gradId})" points="" hidden />
             <polyline class="spark-line-secondary" stroke="var(--text-3)" points="" hidden />
             <polyline class="spark-line" stroke="var(--crimson-glow)" points="" hidden />
             <circle class="spark-last-dot" cx="0" cy="0" r="4" fill="var(--crimson-glow)" stroke="var(--surface-lowest)" stroke-width="1.5" hidden />
@@ -3096,11 +3103,16 @@
 
     wrap.dataset.chartId = chartId;
     const svg = wrap.querySelector('.chart-svg');
+    const gradEl = svg.querySelector('linearGradient');
     const axisTop = svg.querySelector('[data-axis="top"]');
     const axisMid = svg.querySelector('[data-axis="mid"]');
     const axisBot = svg.querySelector('[data-axis="bot"]');
     const emptyLabel = svg.querySelector('.chart-empty-label');
     const areaEl = svg.querySelector('.spark-area');
+    if (gradEl && gradEl.id !== gradId) gradEl.id = gradId;
+    if (areaEl && areaEl.getAttribute('fill') !== `url(#${gradId})`) {
+      areaEl.setAttribute('fill', `url(#${gradId})`);
+    }
     const secLineEl = svg.querySelector('.spark-line-secondary');
     const lineEl = svg.querySelector('.spark-line');
     const lastDotEl = svg.querySelector('.spark-last-dot');
@@ -4976,6 +4988,12 @@
     document.getElementById('quickFindClear')?.addEventListener('click', () => closeTopLayer(quickFindDialog));
     quickFindInput?.addEventListener('input', (e) => renderQuickFindResults(e.target.value));
     quickFindInput?.addEventListener('keydown', (e) => {
+      if (e.key === 'Escape') {
+        e.preventDefault();
+        e.stopPropagation();
+        closeTopLayer(quickFindDialog);
+        return;
+      }
       if (e.key === 'ArrowDown') {
         const first = document.querySelector('#quickFindResults button, #quickFindResults input');
         if (first) {
@@ -5029,13 +5047,24 @@
       }
     });
 
-    // Cursor-following subtle radial crimson spotlight on bento cards
+    // Cursor-following subtle radial crimson spotlight on bento cards (rAF-throttled)
+    let spotlightRaf = 0;
+    let pendingSpotlight = null;
     document.addEventListener('pointermove', (e) => {
+      if (respectReducedMotion()) return;
       const card = e.target.closest('.spotlight-surface');
       if (!card) return;
-      const rect = card.getBoundingClientRect();
-      card.style.setProperty('--mx', `${(e.clientX - rect.left).toFixed(1)}px`);
-      card.style.setProperty('--my', `${(e.clientY - rect.top).toFixed(1)}px`);
+      pendingSpotlight = { card, x: e.clientX, y: e.clientY };
+      if (spotlightRaf) return;
+      spotlightRaf = requestAnimationFrame(() => {
+        spotlightRaf = 0;
+        const job = pendingSpotlight;
+        pendingSpotlight = null;
+        if (!job) return;
+        const rect = job.card.getBoundingClientRect();
+        job.card.style.setProperty('--mx', `${(job.x - rect.left).toFixed(1)}px`);
+        job.card.style.setProperty('--my', `${(job.y - rect.top).toFixed(1)}px`);
+      });
     }, { passive: true });
 
     // Home telemetry bento tiles jump directly to Health monitor device
