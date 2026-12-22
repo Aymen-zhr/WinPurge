@@ -23,8 +23,8 @@ namespace WinPurge
 
     static class Program
     {
-        private const int Port = 17420;
-        private static readonly string AppUrl = "http://127.0.0.1:" + Port;
+        private const int DefaultStartPort = 17420;
+        private const int DefaultEndPort = 17435;
 
         [STAThread]
         static void Main(string[] args)
@@ -60,65 +60,138 @@ namespace WinPurge
                 }
             }
 
-            // 2. Check if a server is already running on port 17420
-            if (IsPortOpen("127.0.0.1", Port))
+            // 2. Resolve port: reuse an existing healthy WinPurge server (via node --open-only),
+            //    upgrade an older/non-admin WinPurge instance, or skip non-WinPurge port conflicts.
+            int startPort = ResolveInitialPort();
+            int endPort = Math.Max(DefaultEndPort, startPort + 15);
+            int targetPort = -1;
+
+            for (int p = startPort; p <= endPort; p++)
             {
-                try
+                if (!IsPortOpen("127.0.0.1", p))
                 {
-                    using (ShortWebClient wc = new ShortWebClient())
+                    targetPort = p;
+                    break;
+                }
+
+                string appUrl = "http://127.0.0.1:" + p;
+                string health = ProbeHealth(appUrl);
+                bool looksLikeWinPurge = health != null
+                    && health.IndexOf("\"serverVersion\"", StringComparison.OrdinalIgnoreCase) >= 0
+                    && health.IndexOf("\"isAdmin\"", StringComparison.OrdinalIgnoreCase) >= 0;
+
+                if (!looksLikeWinPurge)
+                {
+                    // Occupied by an unrelated process; advance to the next port
+                    continue;
+                }
+
+                bool serverIsAdminFalse = Regex.IsMatch(health, "\"isAdmin\"\\s*:\\s*false", RegexOptions.IgnoreCase);
+                bool needsAdminUpgrade = IsAdministrator() && serverIsAdminFalse;
+
+                int serverVersion = 0;
+                Match verMatch = Regex.Match(health, "\"serverVersion\"\\s*:\\s*(\\d+)", RegexOptions.IgnoreCase);
+                if (verMatch.Success)
+                {
+                    int.TryParse(verMatch.Groups[1].Value, out serverVersion);
+                }
+                bool needsVersionUpgrade = serverVersion < 2;
+
+                if (needsAdminUpgrade || needsVersionUpgrade)
+                {
+                    TryShutdownExistingServer(appUrl, p);
+                    if (!IsPortOpen("127.0.0.1", p))
                     {
-                        wc.Encoding = Encoding.UTF8;
-                        string health = wc.DownloadString(AppUrl + "/api/health");
-                        bool serverIsAdminFalse = health != null && Regex.IsMatch(health, "\"isAdmin\"\\s*:\\s*false", RegexOptions.IgnoreCase);
-                        bool needsAdminUpgrade = IsAdministrator() && serverIsAdminFalse;
+                        targetPort = p;
+                        break;
+                    }
+                    continue;
+                }
 
-                        int serverVersion = 0;
-                        if (health != null)
-                        {
-                            Match verMatch = Regex.Match(health, "\"serverVersion\"\\s*:\\s*(\\d+)", RegexOptions.IgnoreCase);
-                            if (verMatch.Success)
-                            {
-                                int.TryParse(verMatch.Groups[1].Value, out serverVersion);
-                            }
-                        }
-                        bool needsVersionUpgrade = health == null || serverVersion < 2;
+                // Healthy, compatible WinPurge server is already listening: delegate window launch to server.js
+                RunNodeOpenOnly(appDir, p);
+                return;
+            }
 
-                        if (needsAdminUpgrade || needsVersionUpgrade)
-                        {
-                            string apiToken = FetchSessionToken(wc);
-                            wc.Headers[HttpRequestHeader.ContentType] = "application/json";
-                            if (!string.IsNullOrEmpty(apiToken))
-                            {
-                                wc.Headers["X-WinPurge-Token"] = apiToken;
-                            }
-                            wc.UploadString(AppUrl + "/api/shutdown", "POST", "{}");
-                            for (int i = 0; i < 30; i++)
-                            {
-                                if (!IsPortOpen("127.0.0.1", Port)) break;
-                                Thread.Sleep(100);
-                            }
-                        }
+            if (targetPort < 0)
+            {
+                targetPort = GetFreeLoopbackPort();
+            }
+
+            // 3. Start local Node backend on targetPort with --open so server.js opens the window once listening
+            StartNodeServer(appDir, targetPort, true);
+            for (int i = 0; i < 100; i++)
+            {
+                if (IsPortOpen("127.0.0.1", targetPort)) break;
+                Thread.Sleep(100);
+            }
+        }
+
+        private static int ResolveInitialPort()
+        {
+            string raw = Environment.GetEnvironmentVariable("WINPURGE_PORT");
+            int parsed;
+            if (!string.IsNullOrEmpty(raw) && int.TryParse(raw.Trim(), out parsed) && parsed >= 1 && parsed <= 65535)
+            {
+                return parsed;
+            }
+            return DefaultStartPort;
+        }
+
+        private static string ProbeHealth(string appUrl)
+        {
+            try
+            {
+                using (ShortWebClient wc = new ShortWebClient())
+                {
+                    wc.Encoding = Encoding.UTF8;
+                    return wc.DownloadString(appUrl + "/api/health");
+                }
+            }
+            catch
+            {
+                return null;
+            }
+        }
+
+        private static void TryShutdownExistingServer(string appUrl, int port)
+        {
+            try
+            {
+                using (ShortWebClient wc = new ShortWebClient())
+                {
+                    wc.Encoding = Encoding.UTF8;
+                    string apiToken = FetchSessionToken(wc, appUrl);
+                    wc.Headers[HttpRequestHeader.ContentType] = "application/json";
+                    if (!string.IsNullOrEmpty(apiToken))
+                    {
+                        wc.Headers["X-WinPurge-Token"] = apiToken;
+                    }
+                    wc.UploadString(appUrl + "/api/shutdown", "POST", "{}");
+                    for (int i = 0; i < 30; i++)
+                    {
+                        if (!IsPortOpen("127.0.0.1", port)) break;
+                        Thread.Sleep(100);
                     }
                 }
-                catch
-                {
-                }
             }
-
-            // 3. Start local Node backend if not already listening
-            if (!IsPortOpen("127.0.0.1", Port))
+            catch
             {
-                StartNodeServer(appDir);
-                // Wait up to 10 seconds for the server to bind to the port
-                for (int i = 0; i < 100; i++)
-                {
-                    if (IsPortOpen("127.0.0.1", Port)) break;
-                    Thread.Sleep(100);
-                }
             }
+        }
 
-            // 4. Launch isolated application window (independent profile - never attaches to user's browser)
-            OpenIsolatedAppWindow();
+        private static int GetFreeLoopbackPort()
+        {
+            TcpListener listener = new TcpListener(IPAddress.Loopback, 0);
+            try
+            {
+                listener.Start();
+                return ((IPEndPoint)listener.LocalEndpoint).Port;
+            }
+            finally
+            {
+                listener.Stop();
+            }
         }
 
         private static string FindNodeExecutable()
@@ -151,11 +224,11 @@ namespace WinPurge
             return "node.exe";
         }
 
-        private static string FetchSessionToken(ShortWebClient wc)
+        private static string FetchSessionToken(ShortWebClient wc, string appUrl)
         {
             try
             {
-                string tokenJson = wc.DownloadString(AppUrl + "/api/session-token");
+                string tokenJson = wc.DownloadString(appUrl + "/api/session-token");
                 if (!string.IsNullOrEmpty(tokenJson))
                 {
                     Match m = Regex.Match(tokenJson, "\"token\"\\s*:\\s*\"([a-zA-Z0-9_-]+)\"");
@@ -207,7 +280,7 @@ namespace WinPurge
             }
         }
 
-        private static void StartNodeServer(string appDir)
+        private static void RunNodeOpenOnly(string appDir, int port)
         {
             try
             {
@@ -218,7 +291,7 @@ namespace WinPurge
                 ProcessStartInfo psi = new ProcessStartInfo
                 {
                     FileName = nodeExe,
-                    Arguments = "\"" + serverJs + "\"",
+                    Arguments = "\"" + serverJs + "\" --port=" + port + " --open-only",
                     WorkingDirectory = appDir,
                     CreateNoWindow = true,
                     UseShellExecute = true,
@@ -231,69 +304,29 @@ namespace WinPurge
             }
         }
 
-        private static void OpenIsolatedAppWindow()
+        private static void StartNodeServer(string appDir, int port, bool openWindow)
         {
-            // Dedicated user data directory isolated from personal browser instances
-            string localAppData = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
-            string profileDir = Path.Combine(localAppData, "WinPurge", "StandaloneProfile");
             try
             {
-                if (!Directory.Exists(profileDir))
+                string serverJs = Path.Combine(appDir, "server.js");
+                if (!File.Exists(serverJs)) return;
+                string nodeExe = FindNodeExecutable();
+                string args = "\"" + serverJs + "\" --port=" + port + (openWindow ? " --open" : "");
+
+                ProcessStartInfo psi = new ProcessStartInfo
                 {
-                    Directory.CreateDirectory(profileDir);
-                }
+                    FileName = nodeExe,
+                    Arguments = args,
+                    WorkingDirectory = appDir,
+                    CreateNoWindow = true,
+                    UseShellExecute = true,
+                    WindowStyle = ProcessWindowStyle.Hidden
+                };
+                Process.Start(psi);
             }
-            catch { }
-
-            string[] candidatePaths = new string[]
+            catch
             {
-                Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles), @"BraveSoftware\Brave-Browser\Application\brave.exe"),
-                Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFilesX86), @"BraveSoftware\Brave-Browser\Application\brave.exe"),
-                Path.Combine(localAppData, @"BraveSoftware\Brave-Browser\Application\brave.exe"),
-                Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles), @"Google\Chrome\Application\chrome.exe"),
-                Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFilesX86), @"Google\Chrome\Application\chrome.exe"),
-                Path.Combine(localAppData, @"Google\Chrome\Application\chrome.exe"),
-                Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFilesX86), @"Microsoft\Edge\Application\msedge.exe"),
-                Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles), @"Microsoft\Edge\Application\msedge.exe")
-            };
-
-            foreach (string exe in candidatePaths)
-            {
-                if (File.Exists(exe))
-                {
-                    try
-                    {
-                        // Using a separate --user-data-dir runs this in a completely isolated process tree.
-                        // It will NEVER attach to, depend on, or terminate with the user's personal browser!
-                        string args = string.Format(
-                            "--app={0} --user-data-dir=\"{1}\" --window-size=1280,860 --class=WinPurge --app-id=WinPurgeApp --no-first-run --no-default-browser-check --disable-sync --disable-extensions --disable-background-networking --disable-features=BraveP3A,Translate,OptimizationHints",
-                            AppUrl,
-                            profileDir
-                        );
-
-                        ProcessStartInfo psi = new ProcessStartInfo
-                        {
-                            FileName = exe,
-                            Arguments = args,
-                            UseShellExecute = true
-                        };
-                        Process.Start(psi);
-                        return;
-                    }
-                    catch { }
-                }
             }
-
-            // Fallback: standard shell launch
-            try
-            {
-                Process.Start(new ProcessStartInfo
-                {
-                    FileName = AppUrl,
-                    UseShellExecute = true
-                });
-            }
-            catch { }
         }
     }
 }

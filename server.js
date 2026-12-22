@@ -4,7 +4,23 @@ const path = require('path');
 const crypto = require('crypto');
 const { spawn, execFile, execFileSync } = require('child_process');
 
-const PORT = process.env.PORT ? parseInt(process.env.PORT, 10) : 17420;
+let explicitPort = null;
+for (const arg of process.argv.slice(2)) {
+  if (arg.startsWith('--port=')) {
+    const parsed = parseInt(arg.slice('--port='.length), 10);
+    if (Number.isInteger(parsed) && parsed >= 1 && parsed <= 65535) {
+      explicitPort = parsed;
+    }
+  }
+}
+const envPortParsed = process.env.PORT ? parseInt(process.env.PORT, 10) : NaN;
+const hasValidEnvPort = Number.isInteger(envPortParsed) && envPortParsed >= 1 && envPortParsed <= 65535;
+const isPortPinned = explicitPort !== null || hasValidEnvPort;
+const initialPort = explicitPort !== null ? explicitPort : (hasValidEnvPort ? envPortParsed : 17420);
+const MAX_AUTO_PORT = 17435;
+const OPEN_ONLY = process.argv.includes('--open-only');
+let boundPort = initialPort;
+let lastLaunchedBrowser = null;
 const SERVER_VERSION = 2;
 const API_TOKEN = crypto.randomBytes(24).toString('hex');
 const MAX_JSON_BODY_BYTES = 1024 * 1024; // 1 MB
@@ -38,6 +54,7 @@ const LIVE_DAEMON_SCRIPT = path.join(ENGINE_DIR, 'live-daemon.ps1');
 const EXEC_SCRIPT = path.join(ENGINE_DIR, 'execute.ps1');
 const FLUSH_RAM_SCRIPT = path.join(ENGINE_DIR, 'flush-ram.ps1');
 const REVERT_SCRIPT = path.join(ENGINE_DIR, 'revert.ps1');
+const JOB_LAUNCHER_SCRIPT = path.join(ENGINE_DIR, 'job-launcher.ps1');
 
 fs.mkdirSync(JOBS_DIR, { recursive: true });
 try {
@@ -171,7 +188,7 @@ function isLoopbackAddress(req) {
 }
 
 /**
- * Validate Host header strictly against loopback host + PORT to block DNS rebinding.
+ * Validate Host header strictly against loopback host + boundPort to block DNS rebinding.
  * @param {import('http').IncomingMessage} req
  * @returns {boolean}
  */
@@ -179,7 +196,7 @@ function isAllowedHost(req) {
   const host = req.headers['host'];
   if (typeof host !== 'string') return false;
   const normalized = host.trim().toLowerCase();
-  return normalized === `127.0.0.1:${PORT}` || normalized === `localhost:${PORT}`;
+  return normalized === `127.0.0.1:${boundPort}` || normalized === `localhost:${boundPort}`;
 }
 
 /**
@@ -192,7 +209,7 @@ function isAllowedOriginAndFetchSite(req) {
   if (origin !== undefined) {
     if (typeof origin !== 'string') return false;
     const normalizedOrigin = origin.trim().toLowerCase();
-    if (normalizedOrigin !== `http://127.0.0.1:${PORT}` && normalizedOrigin !== `http://localhost:${PORT}`) {
+    if (normalizedOrigin !== `http://127.0.0.1:${boundPort}` && normalizedOrigin !== `http://localhost:${boundPort}`) {
       return false;
     }
   }
@@ -742,18 +759,32 @@ process.on('SIGTERM', () => {
   process.exit(0);
 });
 
-function launchJobRunner({ jobId, jobFile = null, logFile, runnerScript, dryRun, showTerminal = true, elevate = true }) {
-  const runnerFile = path.join(JOBS_DIR, `run_${jobId}.ps1`);
-  const useTerminal = !dryRun && showTerminal;
-  const escapePsSingle = (val) => String(val).replace(/'/g, "''");
-  const safeRunnerPath = escapePsSingle(runnerFile.replace(/"/g, ''));
-  const psArgLine = `'-NoProfile -ExecutionPolicy Bypass -File "${safeRunnerPath}"'`;
+function detectHostFlags(req) {
+  const ua = (req && req.headers && typeof req.headers['user-agent'] === 'string') ? req.headers['user-agent'] : '';
+  const hostedInWebView2 = /\bWebView2\b/i.test(ua) || process.env.WINPURGE_HOST_WEBVIEW2 === '1';
+  const hostedInEdge = (!hostedInWebView2 && /\bEdg\//.test(ua)) || lastLaunchedBrowser === 'edge';
+  return {
+    hostedInEdge: Boolean(hostedInEdge),
+    hostedInWebView2: Boolean(hostedInWebView2)
+  };
+}
 
-  fs.writeFileSync(logFile, '', 'utf8');
-  fs.writeFileSync(runnerFile, runnerScript, 'utf8');
-
+function launchJobRunner({
+  jobId,
+  targetScript,
+  jobFile = null,
+  logFile,
+  dryRun,
+  showTerminal = true,
+  elevate = true,
+  detachFromEdgeHost = false,
+  hostedInWebView2 = false
+}) {
+  const effectiveShowTerminal = !dryRun && (showTerminal || detachFromEdgeHost);
   const isServerAdmin = SERVER_IS_ADMIN || Boolean(cachedScan && cachedScan.system && cachedScan.system.isAdmin);
   const needsAdminPrompt = !dryRun && !isServerAdmin && elevate !== false;
+
+  fs.writeFileSync(logFile, '', 'utf8');
 
   const jobState = {
     id: jobId,
@@ -761,60 +792,75 @@ function launchJobRunner({ jobId, jobFile = null, logFile, runnerScript, dryRun,
     finished: false,
     jobFile,
     logFile,
-    runnerFile,
     startedAt: Date.now(),
     finishedAt: null
   };
   jobs.set(jobId, jobState);
   pruneJobsMap();
 
+  let closed = false;
   const onChildClose = () => {
+    if (closed) return;
+    closed = true;
     jobState.status = 'completed';
     jobState.finished = true;
     jobState.finishedAt = Date.now();
     cachedScan = null;
   };
 
-  if (needsAdminPrompt) {
-    const winStyle = useTerminal ? 'Normal' : 'Hidden';
-    const psWrapper = `
-      $ErrorActionPreference = 'Stop'
-      try {
-        $initEvt = @{ ts=(Get-Date).ToString('HH:mm:ss'); type='info'; msg='Requesting Administrator privileges (UAC prompt)...'; progress=2; freedBytes=0 } | ConvertTo-Json -Compress
-        Add-Content -LiteralPath '${escapePsSingle(logFile)}' -Value $initEvt -Encoding UTF8
-        $p = Start-Process -FilePath 'powershell.exe' -Verb RunAs -WindowStyle ${winStyle} -Wait -PassThru -ArgumentList ${psArgLine}
-        exit $p.ExitCode
-      } catch {
-        $warnEvt = @{ ts=(Get-Date).ToString('HH:mm:ss'); type='warn'; msg='UAC Administrator prompt was cancelled — running accessible user-level operations only (Edge & HKLM system tweaks will report Access Denied)'; progress=3; freedBytes=0 } | ConvertTo-Json -Compress
-        Add-Content -LiteralPath '${escapePsSingle(logFile)}' -Value $warnEvt -Encoding UTF8
-        ${useTerminal
-          ? `Start-Process -FilePath 'powershell.exe' -WindowStyle Normal -Wait -ArgumentList ${psArgLine}`
-          : `& '${safeRunnerPath}'`}
-      }
-    `;
-    const child = spawn('powershell.exe', ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-Command', psWrapper], {
+  const childEnv = {
+    ...process.env,
+    WINPURGE_HOST_WEBVIEW2: hostedInWebView2 ? '1' : (process.env.WINPURGE_HOST_WEBVIEW2 || '0')
+  };
+
+  if (!needsAdminPrompt && !effectiveShowTerminal && !detachFromEdgeHost) {
+    const directArgs = ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', targetScript];
+    if (jobFile) {
+      directArgs.push('-JobFile', jobFile);
+    }
+    directArgs.push('-LogFile', logFile);
+    if (!jobFile && dryRun) {
+      directArgs.push('-DryRun');
+    }
+    const child = spawn('powershell.exe', directArgs, {
+      env: childEnv,
       windowsHide: true
     });
-    child.on('close', onChildClose);
-  } else if (useTerminal) {
-    const psCmd = `Start-Process -FilePath 'powershell.exe' -WindowStyle Normal -Wait -ArgumentList ${psArgLine}`;
-    const child = spawn('powershell.exe', ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-Command', psCmd], {
-      windowsHide: true
-    });
+    child.on('error', onChildClose);
     child.on('close', onChildClose);
   } else {
+    const launcherEnv = {
+      ...childEnv,
+      WINPURGE_LAUNCH_KIND: 'job',
+      WINPURGE_TARGET_SCRIPT: targetScript,
+      WINPURGE_JOB_FILE: jobFile || '',
+      WINPURGE_LOG_FILE: logFile,
+      WINPURGE_DRY_RUN: dryRun ? '1' : '0',
+      WINPURGE_SHOW_TERMINAL: effectiveShowTerminal ? '1' : '0',
+      WINPURGE_NEEDS_ADMIN: needsAdminPrompt ? '1' : '0',
+      WINPURGE_DETACH: detachFromEdgeHost ? '1' : '0'
+    };
     const child = spawn(
       'powershell.exe',
-      ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', runnerFile],
-      { windowsHide: true }
+      ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', JOB_LAUNCHER_SCRIPT],
+      {
+        env: launcherEnv,
+        detached: Boolean(detachFromEdgeHost),
+        stdio: 'ignore',
+        windowsHide: true
+      }
     );
+    child.on('error', onChildClose);
     child.on('close', onChildClose);
+    if (detachFromEdgeHost) {
+      child.unref();
+    }
   }
 
   return jobId;
 }
 
-function startExecutionJob(payload) {
+function startExecutionJob(payload, reqHostFlags = { hostedInWebView2: false }) {
   const jobId = generateJobId('job');
   fs.mkdirSync(JOBS_DIR, { recursive: true });
   const jobFile = path.join(JOBS_DIR, `${jobId}.json`);
@@ -832,23 +878,20 @@ function startExecutionJob(payload) {
   };
 
   const showTerminal = payload.showTerminal !== false;
-  const useTerminal = !jobConfig.dryRun && showTerminal;
-  const escapePsSingle = (val) => String(val).replace(/'/g, "''");
+  const detachFromEdgeHost = Boolean(payload.detachFromEdgeHost);
 
   fs.writeFileSync(jobFile, JSON.stringify(jobConfig, null, 2), 'utf8');
-  const runnerScript = [
-    `$ErrorActionPreference = 'SilentlyContinue'`,
-    `& '${escapePsSingle(EXEC_SCRIPT)}' -JobFile '${escapePsSingle(jobFile)}' -LogFile '${escapePsSingle(logFile)}'${useTerminal ? ' -ShowTerminal' : ''}`
-  ].join('\r\n');
 
   return launchJobRunner({
     jobId,
+    targetScript: EXEC_SCRIPT,
     jobFile,
     logFile,
-    runnerScript,
     dryRun: jobConfig.dryRun,
     showTerminal,
-    elevate: payload.elevate
+    elevate: payload.elevate,
+    detachFromEdgeHost,
+    hostedInWebView2: Boolean(reqHostFlags && reqHostFlags.hostedInWebView2)
   });
 }
 
@@ -859,18 +902,11 @@ function startRevertJob(payload) {
 
   const dryRun = Boolean(payload.dryRun);
   const showTerminal = payload.showTerminal !== false;
-  const useTerminal = !dryRun && showTerminal;
-  const escapePsSingle = (val) => String(val).replace(/'/g, "''");
-
-  const runnerScript = [
-    `$ErrorActionPreference = 'SilentlyContinue'`,
-    `& '${escapePsSingle(REVERT_SCRIPT)}' -LogFile '${escapePsSingle(logFile)}'${dryRun ? ' -DryRun' : ''}${useTerminal ? ' -ShowTerminal' : ''}`
-  ].join('\r\n');
 
   return launchJobRunner({
     jobId,
+    targetScript: REVERT_SCRIPT,
     logFile,
-    runnerScript,
     dryRun,
     showTerminal,
     elevate: payload.elevate
@@ -932,7 +968,7 @@ const server = http.createServer(async (req, res) => {
 
   let parsedUrl;
   try {
-    parsedUrl = new URL(req.url || '/', `http://127.0.0.1:${PORT}`);
+    parsedUrl = new URL(req.url || '/', `http://127.0.0.1:${boundPort}`);
   } catch (_) {
     res.writeHead(400, { 'Content-Type': 'text/plain; charset=utf-8' });
     res.end('400 Bad Request');
@@ -953,14 +989,19 @@ const server = http.createServer(async (req, res) => {
   }
 
   if (pathname === '/api/health' && req.method === 'GET') {
+    const hostFlags = detectHostFlags(req);
     res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' });
     res.end(JSON.stringify({
       ok: true,
-      port: PORT,
+      appName: 'WinPurge',
+      port: boundPort,
       pid: process.pid,
       isAdmin: SERVER_IS_ADMIN,
       serverVersion: SERVER_VERSION,
-      liveStreamActive: Boolean(liveDaemonProc)
+      liveStreamActive: Boolean(liveDaemonProc),
+      hostedInEdge: hostFlags.hostedInEdge,
+      hostedInWebView2: hostFlags.hostedInWebView2,
+      hostBrowser: lastLaunchedBrowser
     }));
     return;
   }
@@ -991,24 +1032,29 @@ const server = http.createServer(async (req, res) => {
 
   if (pathname === '/api/relaunch-admin' && req.method === 'POST') {
     if (!validateMutatingRequest(req, res)) return;
-    const escapePsSingle = (val) => String(val).replace(/'/g, "''");
     const exePath = path.join(__dirname, 'WinPurge.exe');
     if (fs.existsSync(exePath)) {
-      spawn('powershell.exe', [
-        '-NoProfile',
-        '-ExecutionPolicy',
-        'Bypass',
-        '-Command',
-        `Start-Process -FilePath '${escapePsSingle(exePath)}'`
-      ], { detached: true, stdio: 'ignore', windowsHide: true }).unref();
+      spawn(
+        'powershell.exe',
+        ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', JOB_LAUNCHER_SCRIPT],
+        {
+          env: {
+            ...process.env,
+            WINPURGE_LAUNCH_KIND: 'relaunch-exe',
+            WINPURGE_RELAUNCH_EXE: exePath
+          },
+          detached: true,
+          stdio: 'ignore',
+          windowsHide: true
+        }
+      ).unref();
       res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' });
       res.end(JSON.stringify({ ok: true, launching: true }));
       return;
     }
 
     // Node mode: flush response, close listener so the port is freed cleanly, then spawn elevated node.exe
-    const serverScript = escapePsSingle(path.join(__dirname, 'server.js').replace(/"/g, ''));
-    const psArgLine = `'"${serverScript}" --open'`;
+    const serverScriptPath = path.join(__dirname, 'server.js');
     res.writeHead(200, {
       'Content-Type': 'application/json; charset=utf-8',
       'Cache-Control': 'no-store',
@@ -1027,13 +1073,22 @@ const server = http.createServer(async (req, res) => {
         if (spawned) return;
         spawned = true;
         try {
-          spawn('powershell.exe', [
-            '-NoProfile',
-            '-ExecutionPolicy',
-            'Bypass',
-            '-Command',
-            `Start-Process -FilePath 'node.exe' -Verb RunAs -WindowStyle Hidden -ArgumentList ${psArgLine}`
-          ], { detached: true, stdio: 'ignore', windowsHide: true }).unref();
+          spawn(
+            'powershell.exe',
+            ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', JOB_LAUNCHER_SCRIPT],
+            {
+              env: {
+                ...process.env,
+                WINPURGE_LAUNCH_KIND: 'relaunch-node',
+                WINPURGE_NODE_EXE: process.execPath,
+                WINPURGE_SERVER_JS: serverScriptPath,
+                WINPURGE_PORT: String(boundPort)
+              },
+              detached: true,
+              stdio: 'ignore',
+              windowsHide: true
+            }
+          ).unref();
         } catch (_) {}
         setTimeout(() => process.exit(0), 50);
       };
@@ -1056,8 +1111,18 @@ const server = http.createServer(async (req, res) => {
     try {
       const force = parsedUrl.searchParams.get('refresh') === '1';
       const data = await runSystemScan(force);
+      const hostFlags = detectHostFlags(req);
+      const responseData = {
+        ...data,
+        system: {
+          ...(data && data.system && typeof data.system === 'object' ? data.system : {}),
+          hostedInEdge: hostFlags.hostedInEdge,
+          hostedInWebView2: hostFlags.hostedInWebView2,
+          hostBrowser: lastLaunchedBrowser
+        }
+      };
       res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' });
-      res.end(JSON.stringify(data));
+      res.end(JSON.stringify(responseData));
     } catch (err) {
       res.writeHead(500, { 'Content-Type': 'application/json; charset=utf-8' });
       res.end(JSON.stringify({ error: err.message }));
@@ -1138,7 +1203,7 @@ const server = http.createServer(async (req, res) => {
     if (!validateMutatingRequest(req, res, { requireJsonBody: true })) return;
     try {
       const payload = await readJsonBody(req);
-      const jobId = startExecutionJob(payload);
+      const jobId = startExecutionJob(payload, detectHostFlags(req));
       res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' });
       res.end(JSON.stringify({ jobId }));
     } catch (err) {
@@ -1175,6 +1240,7 @@ const server = http.createServer(async (req, res) => {
         createRestorePoint: payload.createRestorePoint === undefined ? true : Boolean(payload.createRestorePoint),
         elevate: payload.elevate,
         showTerminal: payload.showTerminal,
+        detachFromEdgeHost: payload.detachFromEdgeHost,
         performance: perfIds,
         tweaks: tweakIds,
         params: (profile && profile.params) ? profile.params : payload.params,
@@ -1190,7 +1256,7 @@ const server = http.createServer(async (req, res) => {
           ? payload.bloat
           : (payload.includeBloat ? bloatRecommended : [])
       };
-      const jobId = startExecutionJob(bestPayload);
+      const jobId = startExecutionJob(bestPayload, detectHostFlags(req));
       res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' });
       res.end(JSON.stringify({ jobId }));
     } catch (err) {
@@ -1302,14 +1368,14 @@ function launchAppWindow(url) {
   try { fs.mkdirSync(profileDir, { recursive: true }); } catch (_) {}
 
   const candidates = [
-    path.join(process.env['ProgramFiles'] || 'C:\\Program Files', 'BraveSoftware\\Brave-Browser\\Application\\brave.exe'),
-    path.join(process.env['ProgramFiles(x86)'] || 'C:\\Program Files (x86)', 'BraveSoftware\\Brave-Browser\\Application\\brave.exe'),
-    path.join(process.env['LOCALAPPDATA'] || '', 'BraveSoftware\\Brave-Browser\\Application\\brave.exe'),
-    path.join(process.env['ProgramFiles'] || 'C:\\Program Files', 'Google\\Chrome\\Application\\chrome.exe'),
-    path.join(process.env['ProgramFiles(x86)'] || 'C:\\Program Files (x86)', 'Google\\Chrome\\Application\\chrome.exe'),
-    path.join(process.env['LOCALAPPDATA'] || '', 'Google\\Chrome\\Application\\chrome.exe'),
-    path.join(process.env['ProgramFiles(x86)'] || 'C:\\Program Files (x86)', 'Microsoft\\Edge\\Application\\msedge.exe'),
-    path.join(process.env['ProgramFiles'] || 'C:\\Program Files', 'Microsoft\\Edge\\Application\\msedge.exe')
+    { kind: 'brave', exe: path.join(process.env['ProgramFiles'] || 'C:\\Program Files', 'BraveSoftware\\Brave-Browser\\Application\\brave.exe') },
+    { kind: 'brave', exe: path.join(process.env['ProgramFiles(x86)'] || 'C:\\Program Files (x86)', 'BraveSoftware\\Brave-Browser\\Application\\brave.exe') },
+    { kind: 'brave', exe: path.join(process.env['LOCALAPPDATA'] || '', 'BraveSoftware\\Brave-Browser\\Application\\brave.exe') },
+    { kind: 'chrome', exe: path.join(process.env['ProgramFiles'] || 'C:\\Program Files', 'Google\\Chrome\\Application\\chrome.exe') },
+    { kind: 'chrome', exe: path.join(process.env['ProgramFiles(x86)'] || 'C:\\Program Files (x86)', 'Google\\Chrome\\Application\\chrome.exe') },
+    { kind: 'chrome', exe: path.join(process.env['LOCALAPPDATA'] || '', 'Google\\Chrome\\Application\\chrome.exe') },
+    { kind: 'edge', exe: path.join(process.env['ProgramFiles(x86)'] || 'C:\\Program Files (x86)', 'Microsoft\\Edge\\Application\\msedge.exe') },
+    { kind: 'edge', exe: path.join(process.env['ProgramFiles'] || 'C:\\Program Files', 'Microsoft\\Edge\\Application\\msedge.exe') }
   ];
 
   const appArgs = [
@@ -1322,27 +1388,58 @@ function launchAppWindow(url) {
     '--no-default-browser-check',
     '--disable-sync',
     '--disable-extensions',
-    '--disable-background-networking'
+    '--disable-background-networking',
+    '--disable-features=BraveP3A,Translate,OptimizationHints'
   ];
 
   for (const candidate of candidates) {
-    if (fs.existsSync(candidate)) {
-      spawn(candidate, appArgs, {
+    if (fs.existsSync(candidate.exe)) {
+      lastLaunchedBrowser = candidate.kind;
+      spawn(candidate.exe, appArgs, {
         detached: true,
         stdio: 'ignore'
       }).unref();
-      return;
+      return candidate.kind;
     }
   }
+  lastLaunchedBrowser = 'system';
   spawn('cmd.exe', ['/c', 'start', '', url], { detached: true, stdio: 'ignore', windowsHide: true }).unref();
+  return 'system';
 }
 
-server.listen(PORT, '127.0.0.1', () => {
-  const url = `http://127.0.0.1:${PORT}`;
-  console.log(`WinPurge Control Center running at ${url}`);
-  // Pre-warm system scan immediately on startup
-  runSystemScan(false).catch(() => {});
-  if (process.argv.includes('--open')) {
-    launchAppWindow(url);
-  }
-});
+function startServer(portToTry) {
+  boundPort = portToTry;
+  server.listen(boundPort, '127.0.0.1');
+}
+
+if (OPEN_ONLY) {
+  launchAppWindow(`http://127.0.0.1:${boundPort}`);
+  process.exitCode = 0;
+} else {
+  server.on('listening', () => {
+    const addr = server.address();
+    if (addr && typeof addr === 'object' && typeof addr.port === 'number') {
+      boundPort = addr.port;
+    }
+    const url = `http://127.0.0.1:${boundPort}`;
+    console.log(`WinPurge Control Center running at ${url}`);
+    // Pre-warm system scan immediately on startup
+    runSystemScan(false).catch(() => {});
+    if (process.argv.includes('--open')) {
+      launchAppWindow(url);
+    }
+  });
+
+  server.on('error', (err) => {
+    if (err && err.code === 'EADDRINUSE' && !isPortPinned && boundPort < MAX_AUTO_PORT) {
+      const nextPort = boundPort + 1;
+      console.warn(`Port ${boundPort} is in use; retrying on ${nextPort}...`);
+      startServer(nextPort);
+      return;
+    }
+    console.error(`Failed to start server on port ${boundPort}:`, err && err.message ? err.message : err);
+    process.exit(1);
+  });
+
+  startServer(initialPort);
+}

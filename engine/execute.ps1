@@ -496,20 +496,145 @@ function Remove-ForceDirectory([string]$TargetPath, [bool]$DryRun, [bool]$KeepRo
     }
 }
 
+function ConvertTo-SafeDword($Val) {
+    if ($null -eq $Val) { return [int]0 }
+    if ($Val -is [int]) { return $Val }
+    if ($Val -is [uint32]) { return [BitConverter]::ToInt32([BitConverter]::GetBytes($Val), 0) }
+    if ($Val -is [string]) {
+        $s = $Val.Trim()
+        if ($s -match '^0x[0-9a-fA-F]+$') {
+            $u = [Convert]::ToUInt64($s.Substring(2), 16)
+            if ($u -gt [int]::MaxValue -and $u -le [uint32]::MaxValue) {
+                return [BitConverter]::ToInt32([BitConverter]::GetBytes([uint32]$u), 0)
+            }
+            return [int]$u
+        }
+        $n = [int64]$s
+    } else {
+        $n = [int64]$Val
+    }
+    if ($n -gt [int]::MaxValue -and $n -le [uint32]::MaxValue) {
+        return [BitConverter]::ToInt32([BitConverter]::GetBytes([uint32]$n), 0)
+    }
+    return [int]$n
+}
+
+function Resolve-ValidRegValueKind([string]$Type) {
+    switch -Regex ([string]$Type) {
+        '^String$'       { return "String" }
+        '^ExpandString$' { return "ExpandString" }
+        '^Binary$'       { return "Binary" }
+        '^DWord$'        { return "DWord" }
+        '^MultiString$'  { return "MultiString" }
+        '^QWord$'        { return "QWord" }
+        default          { return "String" }
+    }
+}
+
+function ConvertTo-TypedRegValue($Value, [string]$ValidType) {
+    switch ($ValidType) {
+        "DWord"       { return (ConvertTo-SafeDword $Value) }
+        "QWord"       {
+            if ($null -eq $Value) { return [int64]0 }
+            if ($Value -is [string] -and $Value.Trim() -match '^0x[0-9a-fA-F]+$') {
+                $u64 = [Convert]::ToUInt64($Value.Trim().Substring(2), 16)
+                return [BitConverter]::ToInt64([BitConverter]::GetBytes($u64), 0)
+            }
+            return [int64]$Value
+        }
+        "Binary"      {
+            if ($Value -is [byte[]]) { return $Value }
+            if ($null -eq $Value) { return [byte[]]@() }
+            return [byte[]]@($Value | ForEach-Object { [byte]$_ })
+        }
+        "MultiString" {
+            if ($null -eq $Value) { return [string[]]@() }
+            return [string[]]@($Value | ForEach-Object { [string]$_ })
+        }
+        "ExpandString" {
+            if ($null -eq $Value) { return "" }
+            return [string]$Value
+        }
+        default {
+            if ($null -eq $Value) { return "" }
+            return [string]$Value
+        }
+    }
+}
+
+function Open-WritableRegKey([string]$RegPath, [bool]$Create = $true) {
+    $p = [string]$RegPath
+    if ($p -like "Microsoft.PowerShell.Core\Registry::*") {
+        $p = $p.Substring("Microsoft.PowerShell.Core\Registry::".Length)
+    }
+    $hive = $null
+    $subKey = ""
+    if ($p -match '^(?:HKLM:\\|HKLM:|HKEY_LOCAL_MACHINE\\?)(.*)$') {
+        $hive = [Microsoft.Win32.Registry]::LocalMachine
+        $subKey = $Matches[1]
+    } elseif ($p -match '^(?:HKCU:\\|HKCU:|HKEY_CURRENT_USER\\?)(.*)$') {
+        $hive = [Microsoft.Win32.Registry]::CurrentUser
+        $subKey = $Matches[1]
+    } elseif ($p -match '^(?:HKCR:\\|HKCR:|HKEY_CLASSES_ROOT\\?)(.*)$') {
+        $hive = [Microsoft.Win32.Registry]::ClassesRoot
+        $subKey = $Matches[1]
+    } elseif ($p -match '^(?:HKU:\\|HKU:|HKEY_USERS\\?)(.*)$') {
+        $hive = [Microsoft.Win32.Registry]::Users
+        $subKey = $Matches[1]
+    } elseif ($p -match '^(?:HKCC:\\|HKCC:|HKEY_CURRENT_CONFIG\\?)(.*)$') {
+        $hive = [Microsoft.Win32.Registry]::CurrentConfig
+        $subKey = $Matches[1]
+    } else {
+        throw "Unsupported registry hive path: $RegPath"
+    }
+    $subKey = $subKey.TrimStart('\')
+    if ($Create) {
+        return $hive.CreateSubKey($subKey, [Microsoft.Win32.RegistryKeyPermissionCheck]::ReadWriteSubTree)
+    }
+    return $hive.OpenSubKey($subKey, $true)
+}
+
 function Set-RegVal([string]$RegPath, [string]$Name, $Value, [string]$Type = "DWord", [bool]$DryRun = $false) {
     $script:LastRegError = ""
     if ($DryRun) { return $true }
+    $regKey = $null
     try {
         Backup-RegVal $RegPath $Name
-        if (-not (Test-Path $RegPath)) {
+        $validType = Resolve-ValidRegValueKind $Type
+        $kindEnum = [Microsoft.Win32.RegistryValueKind]::$validType
+        $typedVal = ConvertTo-TypedRegValue $Value $validType
+
+        if (-not (Test-Path -LiteralPath $RegPath -ErrorAction SilentlyContinue)) {
             Backup-CreatedRegKey $RegPath
-            New-Item -Path $RegPath -Force -ErrorAction Stop | Out-Null
         }
-        Set-ItemProperty -Path $RegPath -Name $Name -Value $Value -Type $Type -Force -ErrorAction Stop | Out-Null
+        $regKey = Open-WritableRegKey $RegPath $true
+        if ($null -eq $regKey) {
+            throw "Failed to open or create registry key: $RegPath"
+        }
+
+        $targetName = if ($Name -eq "(Default)" -or $null -eq $Name) { "" } else { [string]$Name }
+        $existingNames = @($regKey.GetValueNames())
+        $matchedName = $null
+        foreach ($vn in $existingNames) {
+            if ([string]::Equals([string]$vn, $targetName, [System.StringComparison]::OrdinalIgnoreCase)) {
+                $matchedName = [string]$vn
+                break
+            }
+        }
+        if ($null -ne $matchedName) {
+            $existingKind = $regKey.GetValueKind($matchedName)
+            if ($existingKind -ne $kindEnum) {
+                $regKey.DeleteValue($matchedName, $false)
+            }
+        }
+
+        $regKey.SetValue($targetName, $typedVal, $kindEnum)
         return $true
     } catch {
         $script:LastRegError = $_.Exception.Message
         return $false
+    } finally {
+        if ($null -ne $regKey) { $regKey.Dispose() }
     }
 }
 
@@ -695,7 +820,7 @@ if ($edgeItems.Count -gt 0) {
 
     $killList = @("msedge", "MicrosoftEdgeUpdate", "elevation_service", "identity_helper", "pwahelper", "chredge", "MicrosoftEdge")
     $wvHostProcs = @("msedgewebview2", "SearchHost", "Widgets", "WindowsWidgetService", "PhoneExperienceHost", "msteams", "CrossDeviceService", "ShellExperienceHost")
-    if ($edgeItems -contains "edge-webview2") {
+    if (($edgeItems -contains "edge-webview2") -and ($env:WINPURGE_HOST_WEBVIEW2 -ne '1')) {
         $killList += $wvHostProcs
     }
 
@@ -829,6 +954,10 @@ if ($edgeItems.Count -gt 0) {
             }
 
             "edge-webview2" {
+                if ($env:WINPURGE_HOST_WEBVIEW2 -eq '1') {
+                    Write-JobEvent -Type "warn" -Message "$modeLabel Skipped WebView2 Runtime removal because WinPurge is currently running inside a WebView2 native window." -Progress $p
+                    continue
+                }
                 $edgeWebViewPath = "$edgeBase86\EdgeWebView"
                 Write-JobEvent -Type "warn" -Message "$modeLabel Purging Microsoft Edge WebView2 Runtime (Scorched-Earth)..." -Progress $p
                 if (-not $dryRun) {
@@ -1420,8 +1549,7 @@ if ($tweakItems.Count -gt 0) {
                         Backup-CreatedRegKey "HKCU:\Software\Classes\CLSID\{86ca1aa0-34aa-4e8b-a509-50c905bae2a2}"
                         Backup-CreatedRegKey $clsidPath
                         Backup-RegVal $clsidPath "(Default)"
-                        New-Item -Path $clsidPath -Force -ErrorAction Stop | Out-Null
-                        Set-ItemProperty -Path $clsidPath -Name "(Default)" -Value "" -Force -ErrorAction Stop | Out-Null
+                        $ok = Set-RegVal $clsidPath "(Default)" "" "String" $false
                     } catch {
                         $ok = $false
                     }

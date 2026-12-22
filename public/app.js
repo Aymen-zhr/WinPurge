@@ -1661,13 +1661,14 @@
     cards.forEach((card) => {
       const id = card.dataset.itemId;
       const input = card.querySelector('input[type="checkbox"]');
-      if (!input) return;
+      if (!input || input.disabled) return;
       const nextChecked = selSet.has(id);
       if (input.checked !== nextChecked) {
         input.checked = nextChecked;
         if (input.hasAttribute('switch')) syncSwitchStateLabel(input);
       }
     });
+    if (groupKey === 'edge') syncEdgeHostWarnings();
     if (animate) triggerWaveOnCards(container, changedIds);
   }
 
@@ -1782,11 +1783,63 @@
     applyHomeGoal('balanced', { animate: false });
   }
 
+  const EDGE_HOST_WARNING_TEXT =
+    "Heads up: WinPurge is currently open inside a Microsoft Edge window because Brave/Chrome wasn't found. Removing Edge will close this window while cleanup finishes safely in a detached PowerShell terminal.";
+
+  function isRunningInWebView2() {
+    return Boolean(scanData?.system?.hostedInWebView2) ||
+      /\bWebView2\b/i.test(navigator.userAgent || '') ||
+      Boolean(window.__TAURI_INTERNALS__);
+  }
+
+  function isRunningInEdgeWindow() {
+    return Boolean(scanData?.system?.hostedInEdge) ||
+      (/\bEdg\//.test(navigator.userAgent || '') && !navigator.brave && !isRunningInWebView2());
+  }
+
+  function ensureEdgeWarningNote(id, parentEl, beforeEl) {
+    let el = document.getElementById(id);
+    if (!el && parentEl) {
+      el = document.createElement('div');
+      el.className = 'preset-note';
+      el.id = id;
+      el.setAttribute('role', 'note');
+      el.hidden = true;
+      el.textContent = EDGE_HOST_WARNING_TEXT;
+      if (beforeEl && beforeEl.parentElement === parentEl) {
+        parentEl.insertBefore(el, beforeEl);
+      } else {
+        parentEl.appendChild(el);
+      }
+    }
+    return el;
+  }
+
+  function syncEdgeHostWarnings() {
+    const showWarning = isRunningInEdgeWindow() && selected.edge.size > 0;
+    const edgeCards = document.getElementById('edgeCardsContainer');
+    const edgeNote = ensureEdgeWarningNote('edgeHostWarning', edgeCards?.parentElement, edgeCards);
+    if (edgeNote) {
+      edgeNote.textContent = EDGE_HOST_WARNING_TEXT;
+      edgeNote.hidden = !showWarning;
+    }
+
+    const reviewHead = document.querySelector('#reviewDialog .dialog-head');
+    const reviewNote = ensureEdgeWarningNote('reviewEdgeHostWarning', reviewHead, null);
+    if (reviewNote) {
+      reviewNote.textContent = EDGE_HOST_WARNING_TEXT;
+      reviewNote.hidden = !showWarning;
+    }
+  }
+
   function pruneCompletedSelections() {
     if (!scanData) return;
+    const webView2Host = isRunningInWebView2();
     const edgeMap = new Map((scanData.edge?.components || []).map((c) => [c.id, c]));
     for (const id of Array.from(selected.edge)) {
-      if (!edgeMap.get(id)?.installed) selected.edge.delete(id);
+      if (!edgeMap.get(id)?.installed || (webView2Host && id === 'edge-webview2')) {
+        selected.edge.delete(id);
+      }
     }
 
     const spaceMap = new Map((scanData.space || []).map((s) => [s.id, s]));
@@ -2486,12 +2539,16 @@
     if (syncSwitch) syncSwitchStateLabel(inputEl);
 
     const applyState = (checked) => {
+      if (inputEl.disabled) return;
       if (checked) targetSet.add(itemId);
       else targetSet.delete(itemId);
       if (syncSwitch) syncSwitchStateLabel(inputEl);
       if (groupKey && presetIntent[groupKey] !== undefined) {
         presetIntent[groupKey] = null;
         syncPresetBarUI(groupKey);
+      }
+      if (groupKey === 'edge') {
+        syncEdgeHostWarnings();
       }
       if (activeHomeGoal) {
         activeHomeGoal = null;
@@ -2503,6 +2560,7 @@
     inputEl.addEventListener('change', () => applyState(inputEl.checked));
 
     headEl.addEventListener('click', (e) => {
+      if (inputEl.disabled) return;
       if (e.target.closest('input, label, button, a')) return;
       inputEl.checked = !inputEl.checked;
       applyState(inputEl.checked);
@@ -2519,6 +2577,8 @@
     controlType = 'switch', // 'switch' | 'checkbox'
     extraMeta = '',
     reasonsMap = {},
+    disabled = false,
+    disabledNote = '',
     targetSet
   }) {
     const safeId = String(item.id || 'item').replace(/[^a-zA-Z0-9_-]/g, '-');
@@ -2553,11 +2613,12 @@
       ? (isChecked ? 'Re-apply' : 'Active')
       : (isChecked ? 'On' : 'Off');
     const switchOnCls = (switchStateText === 'On' || switchStateText === 'Re-apply') ? ' is-on' : '';
+    const disabledAttr = disabled ? ' disabled' : '';
     const controlMarkup = controlType === 'checkbox'
-      ? `<input type="checkbox" class="fluent-checkbox" ${isChecked ? 'checked' : ''} aria-label="Select ${escapeHtml(meta.title)}" />`
+      ? `<input type="checkbox" class="fluent-checkbox" ${isChecked && !disabled ? 'checked' : ''}${disabledAttr} aria-label="Select ${escapeHtml(meta.title)}" />`
       : `<label class="switch-control">
            <span class="switch-state${switchOnCls}" aria-hidden="true">${switchStateText}</span>
-           <input type="checkbox" switch data-applied="${isApplied}" ${isChecked ? 'checked' : ''} aria-label="Select ${escapeHtml(meta.title)}" />
+           <input type="checkbox" switch data-applied="${isApplied}" ${isChecked && !disabled ? 'checked' : ''}${disabledAttr} aria-label="Select ${escapeHtml(meta.title)}" />
          </label>`;
 
     const expanderBtnMarkup = hasExtraDetails
@@ -2596,6 +2657,12 @@
          </div>`
       : '';
 
+    const effectiveSubtitle = disabledNote || meta.subtitle;
+    if (disabled) {
+      card.classList.add('is-disabled');
+      card.setAttribute('aria-disabled', 'true');
+    }
+
     card.innerHTML = `
       <div class="setting-card-head">
         <div class="setting-info">
@@ -2603,7 +2670,7 @@
             <span class="setting-title">${escapeHtml(meta.title)}</span>
             ${statusMarkup}
           </div>
-          ${meta.subtitle ? `<p class="setting-desc">${escapeHtml(meta.subtitle)}</p>` : ''}
+          ${effectiveSubtitle ? `<p class="setting-desc">${escapeHtml(effectiveSubtitle)}</p>` : ''}
         </div>
         <div class="setting-controls">
           ${sizeMarkup}
@@ -2790,20 +2857,28 @@
     if (!container) return;
     container.innerHTML = '';
 
+    const webView2Host = isRunningInWebView2();
+    if (webView2Host) {
+      selected.edge.delete('edge-webview2');
+    }
     (edge.components || []).forEach((comp) => {
       const sizeBytes = Number(comp.size) || 0;
+      const isProtectedWebView2 = webView2Host && comp.id === 'edge-webview2';
       container.appendChild(createSettingCard({
         item: comp,
         prefix: 'edge',
         groupKey: 'edge',
-        isChecked: selected.edge.has(comp.id),
+        isChecked: !isProtectedWebView2 && selected.edge.has(comp.id),
         sizeLabel: comp.id === 'edge-lock' ? 'Policy' : formatBytes(sizeBytes),
         sizeStrong: false,
         controlType: 'checkbox',
         extraMeta: comp.path || '',
+        disabled: isProtectedWebView2,
+        disabledNote: isProtectedWebView2 ? "Protected — powers WinPurge's native window" : '',
         targetSet: selected.edge
       }));
     });
+    syncEdgeHostWarnings();
   }
 
   function renderSpaceTab() {
@@ -2893,6 +2968,7 @@
       });
     }
     updateImpactDisplays();
+    syncEdgeHostWarnings();
   }
 
   function renderReviewBody() {
@@ -4697,7 +4773,8 @@
       const nextPerf = filterIds(selObj.performance, (id) => perfMap.has(id) && !perfMap.get(id).applied);
       const nextTweaks = filterIds(selObj.tweaks, (id) => tweakMap.has(id) && !tweakMap.get(id).applied);
       const nextBloat = filterIds(selObj.bloat, (id) => bloatMap.get(id)?.installed);
-      const nextEdge = filterIds(selObj.edge, (id) => edgeMap.get(id)?.installed);
+      const webView2Host = isRunningInWebView2();
+      const nextEdge = filterIds(selObj.edge, (id) => edgeMap.get(id)?.installed && !(webView2Host && id === 'edge-webview2'));
       const nextSpace = filterIds(selObj.space, (id) => spaceMap.has(id) && (Number(spaceMap.get(id)?.size) || 0) > 0);
 
       const loadedCount = nextPerf.size + nextTweaks.size + nextBloat.size + nextEdge.size + nextSpace.size;
@@ -4918,12 +4995,17 @@
     const createRestorePoint = Boolean(document.getElementById('chkRestorePoint')?.checked);
     const showTerminal = Boolean(document.getElementById('chkShowTerminal')?.checked);
 
+    const webView2Host = isRunningInWebView2();
+    const edgeList = Array.from(selected.edge).filter((id) => !(webView2Host && id === 'edge-webview2'));
+    const edgeHostActive = isRunningInEdgeWindow() && edgeList.length > 0;
+
     const payload = {
       dryRun,
       createRestorePoint,
-      showTerminal,
+      showTerminal: edgeHostActive ? true : showTerminal,
+      detachFromEdgeHost: edgeHostActive,
       params: (scanData?.profile?.params && typeof scanData.profile.params === 'object') ? scanData.profile.params : {},
-      edge: Array.from(selected.edge),
+      edge: edgeList,
       space: Array.from(selected.space),
       bloat: Array.from(selected.bloat),
       performance: Array.from(selected.performance),
@@ -5177,8 +5259,9 @@
     });
     document.getElementById('btnSelectRecEdge')?.addEventListener('click', () => {
       const changed = [];
+      const webView2Host = isRunningInWebView2();
       (scanData?.edge?.components || []).forEach((c) => {
-        if (c.installed && c.recommended && !selected.edge.has(c.id)) {
+        if (c.installed && c.recommended && !(webView2Host && c.id === 'edge-webview2') && !selected.edge.has(c.id)) {
           selected.edge.add(c.id);
           changed.push(c.id);
         }

@@ -78,51 +78,167 @@ function Next-Pct {
     return [Math]::Min(96, [int](($script:StepIndex / $script:TotalSteps) * 92) + 4)
 }
 
+function ConvertTo-SafeDword($Val) {
+    if ($null -eq $Val) { return [int]0 }
+    if ($Val -is [int]) { return $Val }
+    if ($Val -is [uint32]) { return [BitConverter]::ToInt32([BitConverter]::GetBytes($Val), 0) }
+    if ($Val -is [string]) {
+        $s = $Val.Trim()
+        if ($s -match '^0x[0-9a-fA-F]+$') {
+            $u = [Convert]::ToUInt64($s.Substring(2), 16)
+            if ($u -gt [int]::MaxValue -and $u -le [uint32]::MaxValue) {
+                return [BitConverter]::ToInt32([BitConverter]::GetBytes([uint32]$u), 0)
+            }
+            return [int]$u
+        }
+        $n = [int64]$s
+    } else {
+        $n = [int64]$Val
+    }
+    if ($n -gt [int]::MaxValue -and $n -le [uint32]::MaxValue) {
+        return [BitConverter]::ToInt32([BitConverter]::GetBytes([uint32]$n), 0)
+    }
+    return [int]$n
+}
+
+function Resolve-ValidRegValueKind([string]$Type) {
+    switch -Regex ([string]$Type) {
+        '^String$'       { return "String" }
+        '^ExpandString$' { return "ExpandString" }
+        '^Binary$'       { return "Binary" }
+        '^DWord$'        { return "DWord" }
+        '^MultiString$'  { return "MultiString" }
+        '^QWord$'        { return "QWord" }
+        default          { return "String" }
+    }
+}
+
+function Open-WritableRegKey([string]$RegPath, [bool]$Create = $true) {
+    $p = [string]$RegPath
+    if ($p -like "Microsoft.PowerShell.Core\Registry::*") {
+        $p = $p.Substring("Microsoft.PowerShell.Core\Registry::".Length)
+    }
+    $hive = $null
+    $subKey = ""
+    if ($p -match '^(?:HKLM:\\|HKLM:|HKEY_LOCAL_MACHINE\\?)(.*)$') {
+        $hive = [Microsoft.Win32.Registry]::LocalMachine
+        $subKey = $Matches[1]
+    } elseif ($p -match '^(?:HKCU:\\|HKCU:|HKEY_CURRENT_USER\\?)(.*)$') {
+        $hive = [Microsoft.Win32.Registry]::CurrentUser
+        $subKey = $Matches[1]
+    } elseif ($p -match '^(?:HKCR:\\|HKCR:|HKEY_CLASSES_ROOT\\?)(.*)$') {
+        $hive = [Microsoft.Win32.Registry]::ClassesRoot
+        $subKey = $Matches[1]
+    } elseif ($p -match '^(?:HKU:\\|HKU:|HKEY_USERS\\?)(.*)$') {
+        $hive = [Microsoft.Win32.Registry]::Users
+        $subKey = $Matches[1]
+    } elseif ($p -match '^(?:HKCC:\\|HKCC:|HKEY_CURRENT_CONFIG\\?)(.*)$') {
+        $hive = [Microsoft.Win32.Registry]::CurrentConfig
+        $subKey = $Matches[1]
+    } else {
+        throw "Unsupported registry hive path: $RegPath"
+    }
+    $subKey = $subKey.TrimStart('\')
+    if ($Create) {
+        return $hive.CreateSubKey($subKey, [Microsoft.Win32.RegistryKeyPermissionCheck]::ReadWriteSubTree)
+    }
+    return $hive.OpenSubKey($subKey, $true)
+}
+
+function Convert-BackupRegValue($RawVal, [string]$RegType) {
+    $validType = Resolve-ValidRegValueKind $RegType
+    switch ($validType) {
+        "DWord"       { return (ConvertTo-SafeDword $RawVal) }
+        "QWord"       {
+            if ($null -eq $RawVal) { return [int64]0 }
+            if ($RawVal -is [string] -and $RawVal.Trim() -match '^0x[0-9a-fA-F]+$') {
+                $u64 = [Convert]::ToUInt64($RawVal.Trim().Substring(2), 16)
+                return [BitConverter]::ToInt64([BitConverter]::GetBytes($u64), 0)
+            }
+            return [int64]$RawVal
+        }
+        "Binary"      {
+            if ($RawVal -is [byte[]]) { return $RawVal }
+            if ($null -eq $RawVal) { return [byte[]]@() }
+            return [byte[]]@($RawVal | ForEach-Object { [byte]$_ })
+        }
+        "MultiString" {
+            if ($null -eq $RawVal) { return [string[]]@() }
+            return [string[]]@($RawVal | ForEach-Object { [string]$_ })
+        }
+        default       {
+            if ($null -eq $RawVal) { return "" }
+            return [string]$RawVal
+        }
+    }
+}
+
 function Set-RegSafe([string]$RegPath, [string]$Name, $Value, [string]$Type = "DWord") {
     $script:LastRegError = ""
     if ($DryRun) { return $true }
+    $regKey = $null
     try {
-        if (-not (Test-Path $RegPath)) {
-            New-Item -Path $RegPath -Force -ErrorAction Stop | Out-Null
+        $validType = Resolve-ValidRegValueKind $Type
+        $kindEnum = [Microsoft.Win32.RegistryValueKind]::$validType
+        $typedVal = Convert-BackupRegValue $Value $validType
+
+        $regKey = Open-WritableRegKey $RegPath $true
+        if ($null -eq $regKey) {
+            throw "Failed to open or create registry key: $RegPath"
         }
-        Set-ItemProperty -Path $RegPath -Name $Name -Value $Value -Type $Type -Force -ErrorAction Stop | Out-Null
+
+        $targetName = if ($Name -eq "(Default)" -or $null -eq $Name) { "" } else { [string]$Name }
+        $existingNames = @($regKey.GetValueNames())
+        $matchedName = $null
+        foreach ($vn in $existingNames) {
+            if ([string]::Equals([string]$vn, $targetName, [System.StringComparison]::OrdinalIgnoreCase)) {
+                $matchedName = [string]$vn
+                break
+            }
+        }
+        if ($null -ne $matchedName) {
+            $existingKind = $regKey.GetValueKind($matchedName)
+            if ($existingKind -ne $kindEnum) {
+                $regKey.DeleteValue($matchedName, $false)
+            }
+        }
+
+        $regKey.SetValue($targetName, $typedVal, $kindEnum)
         return $true
     } catch {
         $script:LastRegError = $_.Exception.Message
         return $false
+    } finally {
+        if ($null -ne $regKey) { $regKey.Dispose() }
     }
 }
 
 function Remove-RegValSafe([string]$RegPath, [string]$Name) {
     $script:LastRegError = ""
     if ($DryRun) { return $true }
+    $regKey = $null
     try {
         if (-not (Test-Path -LiteralPath $RegPath)) { return $true }
-        if ($Name -eq "(Default)" -or $Name -eq "") {
-            $regKey = Get-Item -LiteralPath $RegPath -ErrorAction SilentlyContinue
-            if ($null -ne $regKey -and ($regKey.GetValueNames() -contains "")) {
-                Remove-ItemProperty -LiteralPath $RegPath -Name "(default)" -ErrorAction SilentlyContinue
+        $regKey = Open-WritableRegKey $RegPath $false
+        if ($null -eq $regKey) { return $true }
+        $targetName = if ($Name -eq "(Default)" -or $null -eq $Name) { "" } else { [string]$Name }
+        $existingNames = @($regKey.GetValueNames())
+        $matchedName = $null
+        foreach ($vn in $existingNames) {
+            if ([string]::Equals([string]$vn, $targetName, [System.StringComparison]::OrdinalIgnoreCase)) {
+                $matchedName = [string]$vn
+                break
             }
-            return $true
         }
-        $prop = Get-ItemProperty -LiteralPath $RegPath -Name $Name -ErrorAction SilentlyContinue
-        if ($null -eq $prop) { return $true }
-        Remove-ItemProperty -LiteralPath $RegPath -Name $Name -ErrorAction Stop
+        if ($null -ne $matchedName) {
+            $regKey.DeleteValue($matchedName, $false)
+        }
         return $true
     } catch {
         $script:LastRegError = $_.Exception.Message
         return $false
-    }
-}
-
-function Convert-BackupRegValue($RawVal, [string]$RegType) {
-    if ($null -eq $RawVal) { return $null }
-    switch ($RegType) {
-        "DWord"        { return [int]$RawVal }
-        "QWord"        { return [int64]$RawVal }
-        "Binary"       { return [byte[]]@($RawVal | ForEach-Object { [byte]$_ }) }
-        "MultiString"  { return [string[]]@($RawVal | ForEach-Object { [string]$_ }) }
-        default        { return [string]$RawVal }
+    } finally {
+        if ($null -ne $regKey) { $regKey.Dispose() }
     }
 }
 
@@ -140,7 +256,12 @@ function Restore-RegFromBackupEntry($Entry) {
     $name = [string]$Entry.name
     Ensure-HkcrDrive $path
     if ([bool]$Entry.existed) {
-        $regType = if ($Entry.type) { [string]$Entry.type } else { "String" }
+        $rawType = if ($Entry.type) { [string]$Entry.type } else { "String" }
+        if ($rawType -match '^(?i)(Unknown|None)$') {
+            Write-JobEvent -Type "warn" -Message "$modeLabel Skipped restoring registry value '$name' at '$path' due to unsupported backup type '$rawType'." -Progress -1
+            return $true
+        }
+        $regType = Resolve-ValidRegValueKind $rawType
         $typedVal = Convert-BackupRegValue $Entry.value $regType
         $targetName = if ($name -eq "" -or $name -eq "(Default)") { "(Default)" } else { $name }
         return (Set-RegSafe $path $targetName $typedVal $regType)
@@ -536,7 +657,7 @@ if ($null -ne $script:BackupHibernation -and [bool]$script:BackupHibernation.mod
 }
 if ($script:BackupFilesLoaded.Count -gt 0) {
     Write-Op $okExtra "$modeLabel Restored $extraCount additional backed-up tweak/service/hibernation setting(s)" "$modeLabel Failed to restore some backed-up settings"
-    if ($okExtra -and -not $DryRun) {
+    if ($okExtra -and $script:FailedCount -eq 0 -and -not $DryRun) {
         foreach ($bfPath in $script:BackupFilesLoaded) {
             try {
                 $revertedPath = [System.IO.Path]::ChangeExtension($bfPath, ".reverted.json")
@@ -544,6 +665,10 @@ if ($script:BackupFilesLoaded.Count -gt 0) {
                 Move-Item -LiteralPath $bfPath -Destination $revertedPath -Force -ErrorAction SilentlyContinue
             } catch {}
         }
+    } elseif ($script:FailedCount -gt 0 -and -not $DryRun) {
+        $warnPct = [Math]::Min(99, [int](($script:StepIndex / $script:TotalSteps) * 92) + 4)
+        $emDash = [char]0x2014
+        Write-JobEvent -Type "warn" -Message "Retained backup snapshot(s) in .jobs/ because $($script:FailedCount) step(s) failed $emDash re-run Restore Defaults as Administrator to complete full restoration." -Progress $warnPct
     }
 } else {
     $p = Next-Pct
