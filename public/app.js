@@ -868,7 +868,8 @@
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
-        'X-WinPurge-Token': tok || ''
+        'X-WinPurge-Token': tok || '',
+        'X-WinPurge-Host': isRunningInWebView2() ? 'webview2' : (isRunningInEdgeWindow() ? 'edge' : 'browser')
       },
       body: JSON.stringify(body ?? {})
     });
@@ -1789,7 +1790,8 @@
   function isRunningInWebView2() {
     return Boolean(scanData?.system?.hostedInWebView2) ||
       /\bWebView2\b/i.test(navigator.userAgent || '') ||
-      Boolean(window.__TAURI_INTERNALS__);
+      Boolean(window.__TAURI_INTERNALS__) ||
+      Boolean(window.chrome && window.chrome.webview);
   }
 
   function isRunningInEdgeWindow() {
@@ -4997,7 +4999,7 @@
 
     const webView2Host = isRunningInWebView2();
     const edgeList = Array.from(selected.edge).filter((id) => !(webView2Host && id === 'edge-webview2'));
-    const edgeHostActive = isRunningInEdgeWindow() && edgeList.length > 0;
+    const edgeHostActive = !dryRun && isRunningInEdgeWindow() && edgeList.length > 0;
 
     const payload = {
       dryRun,

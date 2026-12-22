@@ -502,6 +502,9 @@ function ConvertTo-SafeDword($Val) {
     if ($Val -is [uint32]) { return [BitConverter]::ToInt32([BitConverter]::GetBytes($Val), 0) }
     if ($Val -is [string]) {
         $s = $Val.Trim()
+        if ([string]::IsNullOrWhiteSpace($s)) {
+            throw "Empty string cannot be converted to DWord"
+        }
         if ($s -match '^0x[0-9a-fA-F]+$') {
             $u = [Convert]::ToUInt64($s.Substring(2), 16)
             if ($u -gt [int]::MaxValue -and $u -le [uint32]::MaxValue) {
@@ -562,10 +565,20 @@ function ConvertTo-TypedRegValue($Value, [string]$ValidType) {
     }
 }
 
+function Ensure-HkcrDrive([string]$RegPath) {
+    if ($RegPath -like "HKCR:*") {
+        if (-not (Get-PSDrive -Name "HKCR" -ErrorAction SilentlyContinue)) {
+            New-PSDrive -PSProvider Registry -Root HKEY_CLASSES_ROOT -Name HKCR -ErrorAction SilentlyContinue | Out-Null
+        }
+    }
+}
+
 function Open-WritableRegKey([string]$RegPath, [bool]$Create = $true) {
     $p = [string]$RegPath
     if ($p -like "Microsoft.PowerShell.Core\Registry::*") {
         $p = $p.Substring("Microsoft.PowerShell.Core\Registry::".Length)
+    } elseif ($p -like "Registry::*") {
+        $p = $p.Substring("Registry::".Length)
     }
     $hive = $null
     $subKey = ""
@@ -599,6 +612,7 @@ function Set-RegVal([string]$RegPath, [string]$Name, $Value, [string]$Type = "DW
     if ($DryRun) { return $true }
     $regKey = $null
     try {
+        Ensure-HkcrDrive $RegPath
         Backup-RegVal $RegPath $Name
         $validType = Resolve-ValidRegValueKind $Type
         $kindEnum = [Microsoft.Win32.RegistryValueKind]::$validType
@@ -698,6 +712,7 @@ if (-not (Test-Path -LiteralPath $JobFile)) {
 $job = Get-Content -LiteralPath $JobFile -Raw -Encoding UTF8 | ConvertFrom-Json
 $dryRun = [bool]$job.dryRun
 $createRestore = [bool]$job.createRestorePoint
+$isWebView2Host = ($env:WINPURGE_HOST_WEBVIEW2 -eq '1') -or ([bool]$job.hostedInWebView2)
 Initialize-BackupContext $JobFile
 $edgeItems = @($job.edge)
 $spaceItems = @($job.space)
@@ -820,7 +835,7 @@ if ($edgeItems.Count -gt 0) {
 
     $killList = @("msedge", "MicrosoftEdgeUpdate", "elevation_service", "identity_helper", "pwahelper", "chredge", "MicrosoftEdge")
     $wvHostProcs = @("msedgewebview2", "SearchHost", "Widgets", "WindowsWidgetService", "PhoneExperienceHost", "msteams", "CrossDeviceService", "ShellExperienceHost")
-    if (($edgeItems -contains "edge-webview2") -and ($env:WINPURGE_HOST_WEBVIEW2 -ne '1')) {
+    if (($edgeItems -contains "edge-webview2") -and (-not $isWebView2Host)) {
         $killList += $wvHostProcs
     }
 
@@ -954,7 +969,7 @@ if ($edgeItems.Count -gt 0) {
             }
 
             "edge-webview2" {
-                if ($env:WINPURGE_HOST_WEBVIEW2 -eq '1') {
+                if ($isWebView2Host) {
                     Write-JobEvent -Type "warn" -Message "$modeLabel Skipped WebView2 Runtime removal because WinPurge is currently running inside a WebView2 native window." -Progress $p
                     continue
                 }

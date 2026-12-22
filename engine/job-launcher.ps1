@@ -13,6 +13,41 @@ function Quote-WinArg([string]$Value) {
     return '"' + $escaped + '"'
 }
 
+function Test-RegularFile([string]$PathToCheck) {
+    if ([string]::IsNullOrWhiteSpace($PathToCheck)) { return $false }
+    if (-not (Test-Path -LiteralPath $PathToCheck -PathType Leaf)) { return $false }
+    try {
+        $item = Get-Item -LiteralPath $PathToCheck -Force -ErrorAction Stop
+        if (($item.Attributes -band [System.IO.FileAttributes]::ReparsePoint) -ne 0) {
+            return $false
+        }
+        return $true
+    } catch {
+        return $false
+    }
+}
+
+function Resolve-PortNumber([string]$RawPort) {
+    $parsed = 0
+    if (-not [string]::IsNullOrWhiteSpace($RawPort) -and
+        [int]::TryParse($RawPort.Trim(), [ref]$parsed) -and
+        $parsed -ge 1 -and $parsed -le 65535) {
+        return $parsed
+    }
+    return 17420
+}
+
+function Test-IsUacCancelledException($Exception) {
+    $curr = $Exception
+    while ($null -ne $curr) {
+        if ($curr -is [System.ComponentModel.Win32Exception] -and $curr.NativeErrorCode -eq 1223) {
+            return $true
+        }
+        $curr = $curr.InnerException
+    }
+    return $false
+}
+
 function Append-JobEvent([string]$LogPath, [string]$Type, [string]$Message, [int]$Progress) {
     if ([string]::IsNullOrWhiteSpace($LogPath)) { return }
     $evt = @{
@@ -43,6 +78,7 @@ function Append-JobEvent([string]$LogPath, [string]$Type, [string]$Message, [int
     }
 }
 
+$repoRoot = Split-Path -Parent $PSScriptRoot
 $kind = [string]$env:WINPURGE_LAUNCH_KIND
 
 switch ($kind) {
@@ -55,16 +91,18 @@ switch ($kind) {
         $needsAdmin   = ($env:WINPURGE_NEEDS_ADMIN -eq "1")
         $detach       = ($env:WINPURGE_DETACH -eq "1")
 
-        if ([string]::IsNullOrWhiteSpace($targetScript) -or -not (Test-Path -LiteralPath $targetScript -PathType Leaf)) {
-            Append-JobEvent -LogPath $logFile -Type "error" -Message "Launcher error: target script not found." -Progress 100
+        if (-not (Test-RegularFile $targetScript)) {
+            Append-JobEvent -LogPath $logFile -Type "error" -Message "Launcher error: target script not found or invalid." -Progress 100
             exit 2
         }
 
-        $rootFull = [System.IO.Path]::GetFullPath($PSScriptRoot).TrimEnd('\') + '\'
-        $targetFull = [System.IO.Path]::GetFullPath($targetScript)
-        if (-not $targetFull.StartsWith($rootFull, [System.StringComparison]::OrdinalIgnoreCase) -or
-            -not $targetFull.EndsWith(".ps1", [System.StringComparison]::OrdinalIgnoreCase)) {
-            Append-JobEvent -LogPath $logFile -Type "error" -Message "Launcher error: target script is outside engine directory." -Progress 100
+        $allowedExecute = [System.IO.Path]::GetFullPath((Join-Path $PSScriptRoot "execute.ps1"))
+        $allowedRevert  = [System.IO.Path]::GetFullPath((Join-Path $PSScriptRoot "revert.ps1"))
+        $targetFull     = [System.IO.Path]::GetFullPath($targetScript)
+        $isAllowed = [string]::Equals($targetFull, $allowedExecute, [System.StringComparison]::OrdinalIgnoreCase) -or
+                     [string]::Equals($targetFull, $allowedRevert, [System.StringComparison]::OrdinalIgnoreCase)
+        if (-not $isAllowed) {
+            Append-JobEvent -LogPath $logFile -Type "error" -Message "Launcher error: target script is not an allowlisted engine script." -Progress 100
             exit 2
         }
 
@@ -109,7 +147,12 @@ switch ($kind) {
                 exit 0
             } catch {
                 $emDash = [char]0x2014
-                $warnMsg = "UAC Administrator prompt was cancelled $emDash running accessible user-level operations only (Edge & HKLM system tweaks will report Access Denied)"
+                if (Test-IsUacCancelledException $_.Exception) {
+                    $warnMsg = "UAC Administrator prompt was cancelled $emDash running accessible user-level operations only (Edge & HKLM system tweaks will report Access Denied)"
+                } else {
+                    $errDetail = if ($_.Exception -and $_.Exception.Message) { $_.Exception.Message } else { "Unknown elevation error" }
+                    $warnMsg = "Failed to elevate via UAC ($errDetail) $emDash running accessible user-level operations only (Edge & HKLM system tweaks will report Access Denied)"
+                }
                 Append-JobEvent -LogPath $logFile -Type "warn" -Message $warnMsg -Progress 3
                 if ($useTerminal) {
                     $fallbackProc = Start-Process -FilePath "powershell.exe" -WindowStyle Normal -Wait -PassThru -ArgumentList $argLine
@@ -119,8 +162,9 @@ switch ($kind) {
                     exit 0
                 } else {
                     $ErrorActionPreference = "SilentlyContinue"
+                    $global:LASTEXITCODE = 0
                     & $targetFull @splatParams
-                    exit $LASTEXITCODE
+                    exit 0
                 }
             }
         } elseif ($useTerminal) {
@@ -131,17 +175,25 @@ switch ($kind) {
             exit 0
         } else {
             $ErrorActionPreference = "SilentlyContinue"
+            $global:LASTEXITCODE = 0
             & $targetFull @splatParams
-            exit $LASTEXITCODE
+            exit 0
         }
     }
 
     "relaunch-exe" {
         $exePath = [string]$env:WINPURGE_RELAUNCH_EXE
-        if ([string]::IsNullOrWhiteSpace($exePath) -or -not (Test-Path -LiteralPath $exePath -PathType Leaf)) {
+        if (-not (Test-RegularFile $exePath)) {
             exit 2
         }
-        Start-Process -FilePath $exePath | Out-Null
+        $expectedExe = [System.IO.Path]::GetFullPath((Join-Path $repoRoot "WinPurge.exe"))
+        $exeFull     = [System.IO.Path]::GetFullPath($exePath)
+        if (-not [string]::Equals($exeFull, $expectedExe, [System.StringComparison]::OrdinalIgnoreCase)) {
+            exit 2
+        }
+        $portNum = Resolve-PortNumber $env:WINPURGE_PORT
+        $argLine = Quote-WinArg "--port=$portNum"
+        Start-Process -FilePath $exeFull -ArgumentList $argLine | Out-Null
         exit 0
     }
 
@@ -149,26 +201,28 @@ switch ($kind) {
         $nodeExe = [string]$env:WINPURGE_NODE_EXE
         if ([string]::IsNullOrWhiteSpace($nodeExe)) {
             $nodeExe = "node.exe"
-        } elseif ($nodeExe.Contains("\") -or $nodeExe.Contains("/")) {
-            if (-not (Test-Path -LiteralPath $nodeExe -PathType Leaf)) {
+        } elseif (-not [string]::Equals($nodeExe, "node.exe", [System.StringComparison]::OrdinalIgnoreCase)) {
+            if (-not (Test-RegularFile $nodeExe)) {
+                exit 2
+            }
+            $nodeLeaf = [System.IO.Path]::GetFileName($nodeExe)
+            if (-not [string]::Equals($nodeLeaf, "node.exe", [System.StringComparison]::OrdinalIgnoreCase)) {
                 exit 2
             }
         }
 
         $serverJs = [string]$env:WINPURGE_SERVER_JS
-        if ([string]::IsNullOrWhiteSpace($serverJs) -or -not (Test-Path -LiteralPath $serverJs -PathType Leaf)) {
+        if (-not (Test-RegularFile $serverJs)) {
+            exit 2
+        }
+        $expectedServer = [System.IO.Path]::GetFullPath((Join-Path $repoRoot "server.js"))
+        $serverFull     = [System.IO.Path]::GetFullPath($serverJs)
+        if (-not [string]::Equals($serverFull, $expectedServer, [System.StringComparison]::OrdinalIgnoreCase)) {
             exit 2
         }
 
-        $portNum = 17420
-        if (-not [string]::IsNullOrWhiteSpace($env:WINPURGE_PORT)) {
-            $parsed = 0
-            if ([int]::TryParse($env:WINPURGE_PORT, [ref]$parsed) -and $parsed -ge 1 -and $parsed -le 65535) {
-                $portNum = $parsed
-            }
-        }
-
-        $argLine = (Quote-WinArg $serverJs) + " " + (Quote-WinArg "--port=$portNum") + " --open"
+        $portNum = Resolve-PortNumber $env:WINPURGE_PORT
+        $argLine = (Quote-WinArg $serverFull) + " " + (Quote-WinArg "--port=$portNum") + " --open"
         Start-Process -FilePath $nodeExe -Verb RunAs -WindowStyle Hidden -ArgumentList $argLine | Out-Null
         exit 0
     }

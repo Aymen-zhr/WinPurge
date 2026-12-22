@@ -17,7 +17,8 @@ const envPortParsed = process.env.PORT ? parseInt(process.env.PORT, 10) : NaN;
 const hasValidEnvPort = Number.isInteger(envPortParsed) && envPortParsed >= 1 && envPortParsed <= 65535;
 const isPortPinned = explicitPort !== null || hasValidEnvPort;
 const initialPort = explicitPort !== null ? explicitPort : (hasValidEnvPort ? envPortParsed : 17420);
-const MAX_AUTO_PORT = 17435;
+const ALLOW_FALLBACK = process.argv.includes('--allow-fallback');
+const MAX_AUTO_PORT = isPortPinned ? Math.min(65535, initialPort + 15) : 17435;
 const OPEN_ONLY = process.argv.includes('--open-only');
 let boundPort = initialPort;
 let lastLaunchedBrowser = null;
@@ -759,10 +760,13 @@ process.on('SIGTERM', () => {
   process.exit(0);
 });
 
-function detectHostFlags(req) {
+function detectRequestHostFlags(req) {
   const ua = (req && req.headers && typeof req.headers['user-agent'] === 'string') ? req.headers['user-agent'] : '';
-  const hostedInWebView2 = /\bWebView2\b/i.test(ua) || process.env.WINPURGE_HOST_WEBVIEW2 === '1';
-  const hostedInEdge = (!hostedInWebView2 && /\bEdg\//.test(ua)) || lastLaunchedBrowser === 'edge';
+  const hostHint = (req && req.headers && typeof req.headers['x-winpurge-host'] === 'string')
+    ? req.headers['x-winpurge-host'].trim().toLowerCase()
+    : '';
+  const hostedInWebView2 = hostHint === 'webview2' || /\bWebView2\b/i.test(ua) || process.env.WINPURGE_HOST_WEBVIEW2 === '1';
+  const hostedInEdge = !hostedInWebView2 && (hostHint === 'edge' || /\bEdg\//.test(ua) || (!ua && lastLaunchedBrowser === 'edge'));
   return {
     hostedInEdge: Boolean(hostedInEdge),
     hostedInWebView2: Boolean(hostedInWebView2)
@@ -866,9 +870,12 @@ function startExecutionJob(payload, reqHostFlags = { hostedInWebView2: false }) 
   const jobFile = path.join(JOBS_DIR, `${jobId}.json`);
   const logFile = path.join(JOBS_DIR, `${jobId}.log`);
 
+  const dryRun = Boolean(payload.dryRun);
+  const hostedInWebView2 = Boolean(reqHostFlags && reqHostFlags.hostedInWebView2);
   const jobConfig = {
-    dryRun: Boolean(payload.dryRun),
+    dryRun,
     createRestorePoint: Boolean(payload.createRestorePoint),
+    hostedInWebView2,
     edge: sanitizeStringIdArray(payload.edge),
     space: sanitizeStringIdArray(payload.space),
     bloat: sanitizeStringIdArray(payload.bloat),
@@ -878,7 +885,7 @@ function startExecutionJob(payload, reqHostFlags = { hostedInWebView2: false }) 
   };
 
   const showTerminal = payload.showTerminal !== false;
-  const detachFromEdgeHost = Boolean(payload.detachFromEdgeHost);
+  const detachFromEdgeHost = !dryRun && Boolean(payload.detachFromEdgeHost);
 
   fs.writeFileSync(jobFile, JSON.stringify(jobConfig, null, 2), 'utf8');
 
@@ -891,7 +898,7 @@ function startExecutionJob(payload, reqHostFlags = { hostedInWebView2: false }) 
     showTerminal,
     elevate: payload.elevate,
     detachFromEdgeHost,
-    hostedInWebView2: Boolean(reqHostFlags && reqHostFlags.hostedInWebView2)
+    hostedInWebView2
   });
 }
 
@@ -989,7 +996,7 @@ const server = http.createServer(async (req, res) => {
   }
 
   if (pathname === '/api/health' && req.method === 'GET') {
-    const hostFlags = detectHostFlags(req);
+    const hostFlags = detectRequestHostFlags(req);
     res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' });
     res.end(JSON.stringify({
       ok: true,
@@ -1041,7 +1048,8 @@ const server = http.createServer(async (req, res) => {
           env: {
             ...process.env,
             WINPURGE_LAUNCH_KIND: 'relaunch-exe',
-            WINPURGE_RELAUNCH_EXE: exePath
+            WINPURGE_RELAUNCH_EXE: exePath,
+            WINPURGE_PORT: String(boundPort)
           },
           detached: true,
           stdio: 'ignore',
@@ -1111,7 +1119,7 @@ const server = http.createServer(async (req, res) => {
     try {
       const force = parsedUrl.searchParams.get('refresh') === '1';
       const data = await runSystemScan(force);
-      const hostFlags = detectHostFlags(req);
+      const hostFlags = detectRequestHostFlags(req);
       const responseData = {
         ...data,
         system: {
@@ -1203,7 +1211,7 @@ const server = http.createServer(async (req, res) => {
     if (!validateMutatingRequest(req, res, { requireJsonBody: true })) return;
     try {
       const payload = await readJsonBody(req);
-      const jobId = startExecutionJob(payload, detectHostFlags(req));
+      const jobId = startExecutionJob(payload, detectRequestHostFlags(req));
       res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' });
       res.end(JSON.stringify({ jobId }));
     } catch (err) {
@@ -1256,7 +1264,7 @@ const server = http.createServer(async (req, res) => {
           ? payload.bloat
           : (payload.includeBloat ? bloatRecommended : [])
       };
-      const jobId = startExecutionJob(bestPayload, detectHostFlags(req));
+      const jobId = startExecutionJob(bestPayload, detectRequestHostFlags(req));
       res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' });
       res.end(JSON.stringify({ jobId }));
     } catch (err) {
@@ -1431,7 +1439,7 @@ if (OPEN_ONLY) {
   });
 
   server.on('error', (err) => {
-    if (err && err.code === 'EADDRINUSE' && !isPortPinned && boundPort < MAX_AUTO_PORT) {
+    if (err && err.code === 'EADDRINUSE' && (!isPortPinned || ALLOW_FALLBACK) && boundPort < MAX_AUTO_PORT) {
       const nextPort = boundPort + 1;
       console.warn(`Port ${boundPort} is in use; retrying on ${nextPort}...`);
       startServer(nextPort);

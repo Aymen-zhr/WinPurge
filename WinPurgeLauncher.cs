@@ -33,10 +33,24 @@ namespace WinPurge
             string appDir = Path.GetDirectoryName(exePath) ?? AppDomain.CurrentDomain.BaseDirectory;
 
             bool skipUac = false;
+            int cliPort = -1;
             foreach (string a in args)
             {
-                if (a == "--no-uac") skipUac = true;
+                if (a == "--no-uac")
+                {
+                    skipUac = true;
+                }
+                else if (a.StartsWith("--port=", StringComparison.OrdinalIgnoreCase))
+                {
+                    int parsedPort;
+                    if (int.TryParse(a.Substring("--port=".Length).Trim(), out parsedPort) && parsedPort >= 1 && parsedPort <= 65535)
+                    {
+                        cliPort = parsedPort;
+                    }
+                }
             }
+
+            int startPort = ResolveInitialPort(cliPort);
 
             // 1. Elevate to Administrator if not already elevated
             if (!IsAdministrator() && !skipUac)
@@ -46,7 +60,7 @@ namespace WinPurge
                     ProcessStartInfo elevateInfo = new ProcessStartInfo
                     {
                         FileName = exePath,
-                        Arguments = "--no-uac",
+                        Arguments = "--no-uac --port=" + startPort,
                         WorkingDirectory = appDir,
                         UseShellExecute = true,
                         Verb = "runas"
@@ -62,8 +76,7 @@ namespace WinPurge
 
             // 2. Resolve port: reuse an existing healthy WinPurge server (via node --open-only),
             //    upgrade an older/non-admin WinPurge instance, or skip non-WinPurge port conflicts.
-            int startPort = ResolveInitialPort();
-            int endPort = Math.Max(DefaultEndPort, startPort + 15);
+            int endPort = Math.Min(65535, Math.Max(DefaultEndPort, startPort + 15));
             int targetPort = -1;
 
             for (int p = startPort; p <= endPort; p++)
@@ -76,11 +89,7 @@ namespace WinPurge
 
                 string appUrl = "http://127.0.0.1:" + p;
                 string health = ProbeHealth(appUrl);
-                bool looksLikeWinPurge = health != null
-                    && health.IndexOf("\"serverVersion\"", StringComparison.OrdinalIgnoreCase) >= 0
-                    && health.IndexOf("\"isAdmin\"", StringComparison.OrdinalIgnoreCase) >= 0;
-
-                if (!looksLikeWinPurge)
+                if (!LooksLikeWinPurgeHealth(health))
                 {
                     // Occupied by an unrelated process; advance to the next port
                     continue;
@@ -105,7 +114,9 @@ namespace WinPurge
                         targetPort = p;
                         break;
                     }
-                    continue;
+                    // Shutdown timed out after 5s: reuse existing instance instead of spawning a duplicate
+                    RunNodeOpenOnly(appDir, p);
+                    return;
                 }
 
                 // Healthy, compatible WinPurge server is already listening: delegate window launch to server.js
@@ -118,17 +129,50 @@ namespace WinPurge
                 targetPort = GetFreeLoopbackPort();
             }
 
-            // 3. Start local Node backend on targetPort with --open so server.js opens the window once listening
+            // 3. Start local Node backend on targetPort with --allow-fallback --open so server.js recovers from TOCTOU races
             StartNodeServer(appDir, targetPort, true);
+            int maxWaitPort = Math.Min(65535, targetPort + 15);
             for (int i = 0; i < 100; i++)
             {
-                if (IsPortOpen("127.0.0.1", targetPort)) break;
+                if (IsPortOpen("127.0.0.1", targetPort))
+                {
+                    string h = ProbeHealth("http://127.0.0.1:" + targetPort);
+                    if (LooksLikeWinPurgeHealth(h))
+                    {
+                        break;
+                    }
+                    // targetPort was grabbed by another process; check if server.js fell back to targetPort+1..+15
+                    bool foundFallback = false;
+                    for (int fb = targetPort + 1; fb <= maxWaitPort; fb++)
+                    {
+                        if (IsPortOpen("127.0.0.1", fb) && LooksLikeWinPurgeHealth(ProbeHealth("http://127.0.0.1:" + fb)))
+                        {
+                            foundFallback = true;
+                            break;
+                        }
+                    }
+                    if (foundFallback)
+                    {
+                        break;
+                    }
+                }
                 Thread.Sleep(100);
             }
         }
 
-        private static int ResolveInitialPort()
+        private static bool LooksLikeWinPurgeHealth(string health)
         {
+            return health != null
+                && health.IndexOf("\"serverVersion\"", StringComparison.OrdinalIgnoreCase) >= 0
+                && health.IndexOf("\"isAdmin\"", StringComparison.OrdinalIgnoreCase) >= 0;
+        }
+
+        private static int ResolveInitialPort(int cliPort)
+        {
+            if (cliPort >= 1 && cliPort <= 65535)
+            {
+                return cliPort;
+            }
             string raw = Environment.GetEnvironmentVariable("WINPURGE_PORT");
             int parsed;
             if (!string.IsNullOrEmpty(raw) && int.TryParse(raw.Trim(), out parsed) && parsed >= 1 && parsed <= 65535)
@@ -168,7 +212,7 @@ namespace WinPurge
                         wc.Headers["X-WinPurge-Token"] = apiToken;
                     }
                     wc.UploadString(appUrl + "/api/shutdown", "POST", "{}");
-                    for (int i = 0; i < 30; i++)
+                    for (int i = 0; i < 50; i++)
                     {
                         if (!IsPortOpen("127.0.0.1", port)) break;
                         Thread.Sleep(100);
@@ -311,7 +355,7 @@ namespace WinPurge
                 string serverJs = Path.Combine(appDir, "server.js");
                 if (!File.Exists(serverJs)) return;
                 string nodeExe = FindNodeExecutable();
-                string args = "\"" + serverJs + "\" --port=" + port + (openWindow ? " --open" : "");
+                string args = "\"" + serverJs + "\" --port=" + port + " --allow-fallback" + (openWindow ? " --open" : "");
 
                 ProcessStartInfo psi = new ProcessStartInfo
                 {

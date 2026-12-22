@@ -84,6 +84,9 @@ function ConvertTo-SafeDword($Val) {
     if ($Val -is [uint32]) { return [BitConverter]::ToInt32([BitConverter]::GetBytes($Val), 0) }
     if ($Val -is [string]) {
         $s = $Val.Trim()
+        if ([string]::IsNullOrWhiteSpace($s)) {
+            throw "Empty string cannot be converted to DWord"
+        }
         if ($s -match '^0x[0-9a-fA-F]+$') {
             $u = [Convert]::ToUInt64($s.Substring(2), 16)
             if ($u -gt [int]::MaxValue -and $u -le [uint32]::MaxValue) {
@@ -117,6 +120,8 @@ function Open-WritableRegKey([string]$RegPath, [bool]$Create = $true) {
     $p = [string]$RegPath
     if ($p -like "Microsoft.PowerShell.Core\Registry::*") {
         $p = $p.Substring("Microsoft.PowerShell.Core\Registry::".Length)
+    } elseif ($p -like "Registry::*") {
+        $p = $p.Substring("Registry::".Length)
     }
     $hive = $null
     $subKey = ""
@@ -178,6 +183,7 @@ function Set-RegSafe([string]$RegPath, [string]$Name, $Value, [string]$Type = "D
     if ($DryRun) { return $true }
     $regKey = $null
     try {
+        Ensure-HkcrDrive $RegPath
         $validType = Resolve-ValidRegValueKind $Type
         $kindEnum = [Microsoft.Win32.RegistryValueKind]::$validType
         $typedVal = Convert-BackupRegValue $Value $validType
@@ -218,6 +224,7 @@ function Remove-RegValSafe([string]$RegPath, [string]$Name) {
     if ($DryRun) { return $true }
     $regKey = $null
     try {
+        Ensure-HkcrDrive $RegPath
         if (-not (Test-Path -LiteralPath $RegPath)) { return $true }
         $regKey = Open-WritableRegKey $RegPath $false
         if ($null -eq $regKey) { return $true }
