@@ -1,5 +1,6 @@
-# Dependencies
-node_modules/
+# Build & native artifacts
+native/target/
+WinPurge.exe
 
 # Execution jobs & local logs
 .jobs/

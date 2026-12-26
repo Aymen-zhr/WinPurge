@@ -1,0 +1,1109 @@
+import { ScrollView } from "std-widgets.slint";
+import { IconDisplay, Icon, IconSet } from "@lucide";
+import {
+    Theme,
+    ActionRowPair,
+    CoreMetricData,
+    DriveItemData,
+    ProcessItemData,
+    SubsystemData,
+} from "theme.slint";
+import {
+    FluentButton,
+    FluentChart,
+    FluentInfoBar,
+    FluentProgressBar,
+    FluentSearchBox,
+    FluentSparkMini,
+    FluentTag,
+    FluentToggle,
+    SegButton,
+    SettingsToggleRow,
+    WinhanceItemRow,
+} from "components.slint";
+
+// =========================================================================
+// HOME — Authentic Windows 11 Settings Home style (calm, spacious, clear)
+// =========================================================================
+export component HomeView inherits ScrollView {
+    in property <bool> scanning: false;
+    in property <string> scan-elapsed-text: "";
+    in property <string> scan-error: "";
+    in property <bool> has-scan: false;
+    in property <bool> flushing-ram: false;
+    in property <string> flush-note: "";
+
+    in property <string> score-text: "--";
+    in property <float> score-num: 0.0;
+    in property <float> score-projected-num: 0.0;
+    in property <string> score-delta-text: "";
+    in property <int> score-tone: 0;
+    in property <string> verdict-lead: "Checking ";
+    in property <string> verdict-accent: "your PC...";
+    in property <string> verdict-sub: "Live hardware telemetry appears as Windows finishes scanning.";
+    in property <string> hero-meta-line: "";
+
+    in property <string> hw-os: "Windows";
+    in property <string> hw-cpu: "Detecting processor...";
+    in property <string> hw-gpu: "Detecting graphics...";
+    in property <string> hw-ram: "--";
+    in property <string> hw-disk: "--";
+    in property <string> hw-uptime: "";
+
+    in property <int> active-goal: -1;
+    in property <int> selected-count: 0;
+    in property <string> disk-reclaim-text: "0 MB";
+    in property <string> ram-est-text: "0 MB";
+    in property <string> storage-reclaim-total: "";
+
+    in property <string> cpu-val: "--";
+    in property <string> cpu-detail: "--";
+    in property <float> cpu-pct: 0.0;
+    in property <string> cpu-spark-line;
+    in property <string> cpu-spark-area;
+    in property <string> ram-val: "--";
+    in property <string> ram-detail: "--";
+    in property <float> ram-pct: 0.0;
+    in property <string> ram-spark-line;
+    in property <string> ram-spark-area;
+    in property <string> disk-val: "--";
+    in property <string> disk-detail: "--";
+    in property <float> disk-pct: 0.0;
+    in property <string> disk-spark-line;
+    in property <string> disk-spark-area;
+    in property <string> gpu-val: "--";
+    in property <string> gpu-detail: "--";
+    in property <float> gpu-pct: 0.0;
+    in property <string> gpu-spark-line;
+    in property <string> gpu-spark-area;
+
+    callback rescan-clicked;
+    callback flush-ram-clicked;
+    callback goal-clicked(int);
+    callback open-health(int);
+    callback open-review;
+    callback open-tab(int);
+
+    content-width: self.width;
+
+    VerticalLayout {
+        width: parent.width;
+        padding-left: 36px;
+        padding-right: 36px;
+        padding-top: 26px;
+        padding-bottom: 28px;
+        spacing: 22px;
+        alignment: start;
+
+        // Calm Windows 11 PC Header (like Settings -> Home)
+        HorizontalLayout {
+            spacing: 18px;
+            alignment: space-between;
+
+            HorizontalLayout {
+                spacing: 16px;
+                horizontal-stretch: 1;
+                Rectangle {
+                    width: 56px;
+                    height: 56px;
+                    border-radius: 8px;
+                    background: Theme.card;
+                    border-width: 1px;
+                    border-color: Theme.border;
+                    y: (parent.height - self.height) / 2;
+                    IconDisplay {
+                        icon: IconSet.Monitor;
+                        size: 28px;
+                        stroke: Theme.accent-text;
+                        stroke-width: 1.6;
+                        x: 14px;
+                        y: 14px;
+                    }
+                }
+                VerticalLayout {
+                    alignment: center;
+                    spacing: 2px;
+                    horizontal-stretch: 1;
+                    Text {
+                        text: root.hw-os;
+                        color: Theme.text;
+                        font-family: Theme.font;
+                        font-size: 26px;
+                        font-weight: 600;
+                        letter-spacing: -0.4px;
+                        overflow: elide;
+                    }
+                    Text {
+                        text: root.hw-uptime != ""
+                            ? (root.hw-cpu + "  ·  " + root.hw-ram + "  ·  " + root.hw-gpu + "  ·  Up " + root.hw-uptime)
+                            : (root.hw-cpu + "  ·  " + root.hw-ram + "  ·  " + root.hw-gpu);
+                        color: Theme.text-secondary;
+                        font-family: Theme.font;
+                        font-size: 13px;
+                        overflow: elide;
+                    }
+                }
+            }
+
+            HorizontalLayout {
+                spacing: 8px;
+                horizontal-stretch: 0;
+                FluentButton {
+                    label: root.flushing-ram ? "Trimming..." : "Free up RAM";
+                    enabled: !root.flushing-ram;
+                    y: (parent.height - self.height) / 2;
+                    clicked => { root.flush-ram-clicked(); }
+                }
+                FluentButton {
+                    label: root.scanning ? ("Scanning " + root.scan-elapsed-text) : "Rescan";
+                    has-icon: !root.scanning;
+                    icon: IconSet.RefreshCw;
+                    enabled: !root.scanning;
+                    y: (parent.height - self.height) / 2;
+                    clicked => { root.rescan-clicked(); }
+                }
+            }
+        }
+
+        if root.scanning: FluentProgressBar {
+            indeterminate: true;
+        }
+
+        if root.scan-error != "": FluentInfoBar {
+            title: "Scan failed";
+            message: root.scan-error;
+            kind: 2;
+        }
+
+        if root.flush-note != "": FluentInfoBar {
+            title: root.flush-note;
+            kind: 3;
+        }
+
+        // System Cleanliness Summary Card (clean single Win11 card with specular top sheen)
+        Rectangle {
+            border-radius: Theme.r-card;
+            background: Theme.card;
+            border-width: 1px;
+            border-color: Theme.border;
+            Rectangle {
+                x: 1px; y: 1px;
+                width: parent.width - 2px; height: 1px;
+                background: Theme.specular;
+            }
+            VerticalLayout {
+                padding: 18px;
+                spacing: 12px;
+                HorizontalLayout {
+                    spacing: 18px;
+                    alignment: space-between;
+                    VerticalLayout {
+                        spacing: 2px;
+                        horizontal-stretch: 1;
+                        Text {
+                            text: root.verdict-lead + root.verdict-accent;
+                            color: Theme.text;
+                            font-family: Theme.font;
+                            font-size: 16px;
+                            font-weight: 600;
+                        }
+                        Text {
+                            text: root.verdict-sub;
+                            color: Theme.text-secondary;
+                            font-family: Theme.font;
+                            font-size: 13px;
+                            wrap: word-wrap;
+                        }
+                    }
+                    HorizontalLayout {
+                        spacing: 12px;
+                        alignment: end;
+                        if root.score-delta-text != "": FluentTag {
+                            text: root.score-delta-text;
+                            kind: 1;
+                            y: (parent.height - self.height) / 2;
+                        }
+                        VerticalLayout {
+                            alignment: center;
+                            Text {
+                                text: root.has-scan ? root.score-text : "--";
+                                color: root.has-scan
+                                    ? (root.score-num >= 80.0 ? Theme.ok : Theme.accent-text)
+                                    : Theme.text-secondary;
+                                font-family: Theme.font;
+                                font-size: 28px;
+                                font-weight: 600;
+                                horizontal-alignment: right;
+                            }
+                            Text {
+                                text: "Cleanliness score";
+                                color: Theme.text-tertiary;
+                                font-family: Theme.font;
+                                font-size: 11px;
+                                horizontal-alignment: right;
+                            }
+                        }
+                    }
+                }
+                FluentProgressBar {
+                    value: root.has-scan ? root.score-num / 100.0 : 0.0;
+                    indeterminate: !root.has-scan && root.scanning;
+                    bar-color: root.score-num >= 80.0 ? Theme.ok : Theme.accent;
+                }
+            }
+        }
+
+        // Live Hardware Row (4 clean, spacious metric cards — populated within ~1s)
+        VerticalLayout {
+            spacing: 10px;
+            Text {
+                text: "Live hardware";
+                color: Theme.text;
+                font-family: Theme.font;
+                font-size: 14px;
+                font-weight: 600;
+            }
+            HorizontalLayout {
+                spacing: 10px;
+                for m in [
+                    { dev: 0, title: "CPU", val: root.cpu-val, sub: root.cpu-detail, pct: root.cpu-pct, sl: root.cpu-spark-line, sa: root.cpu-spark-area },
+                    { dev: 1, title: "Memory", val: root.ram-val, sub: root.ram-detail, pct: root.ram-pct, sl: root.ram-spark-line, sa: root.ram-spark-area },
+                    { dev: 2, title: "Disk I/O", val: root.disk-val, sub: root.disk-detail, pct: root.disk-pct, sl: root.disk-spark-line, sa: root.disk-spark-area },
+                    { dev: 4, title: "GPU", val: root.gpu-val, sub: root.gpu-detail, pct: root.gpu-pct, sl: root.gpu-spark-line, sa: root.gpu-spark-area },
+                ]: Rectangle {
+                    min-width: 0px;
+                    preferred-width: 0px;
+                    horizontal-stretch: 1;
+                    height: 98px;
+                    border-radius: Theme.r-card;
+                    background: mta.has-hover ? Theme.card-hover : Theme.card;
+                    border-width: 1px;
+                    border-color: mta.has-hover ? Theme.border-strong : Theme.border;
+                    animate background { duration: 130ms; easing: ease-out; }
+                    animate border-color { duration: 130ms; easing: ease-out; }
+                    Rectangle {
+                        x: 1px; y: 1px;
+                        width: parent.width - 2px; height: 1px;
+                        background: Theme.specular;
+                    }
+                    mta := TouchArea {
+                        mouse-cursor: pointer;
+                        clicked => { root.open-health(m.dev); }
+                    }
+                    VerticalLayout {
+                        padding: 14px;
+                        spacing: 6px;
+                        HorizontalLayout {
+                            alignment: space-between;
+                            Text { text: m.title; color: Theme.text-secondary; font-family: Theme.font; font-size: 12px; }
+                            Text { text: m.sub; color: Theme.text-tertiary; font-family: Theme.font; font-size: 11px; overflow: elide; }
+                        }
+                        HorizontalLayout {
+                            spacing: 10px;
+                            Text {
+                                text: m.val;
+                                color: Theme.text;
+                                font-family: Theme.font;
+                                font-size: 22px;
+                                font-weight: 600;
+                                vertical-alignment: center;
+                            }
+                            if m.sl != "": FluentSparkMini {
+                                horizontal-stretch: 1;
+                                height: 26px;
+                                line-path: m.sl;
+                                area-path: m.sa;
+                                stroke-color: m.pct > 85.0 ? Theme.warn : Theme.accent;
+                                y: (parent.height - self.height) / 2;
+                            }
+                        }
+                        FluentProgressBar {
+                            value: m.pct / 100.0;
+                            bar-color: m.pct > 85.0 ? Theme.warn : Theme.accent;
+                        }
+                    }
+                }
+            }
+        }
+
+        // Quick Optimize (authentic Windows 11 SettingsCard vertical stack)
+        VerticalLayout {
+            spacing: 8px;
+            Text {
+                text: "Quick optimize";
+                color: Theme.text;
+                font-family: Theme.font;
+                font-size: 14px;
+                font-weight: 600;
+            }
+            for g in [
+                {
+                    idx: 0,
+                    icon: IconSet.ShieldCheck,
+                    title: "Balanced",
+                    desc: "Safe performance tweaks, privacy defaults, common bloat apps, and temporary cache cleanup.",
+                },
+                {
+                    idx: 1,
+                    icon: IconSet.Zap,
+                    title: "Gaming Boost",
+                    desc: "Game priority tuning, lower background latency, and DirectX/GPU shader cache cleanup.",
+                },
+                {
+                    idx: 2,
+                    icon: IconSet.Activity,
+                    title: "Privacy & No AI",
+                    desc: "Disable Recall snapshots, Copilot integration, telemetry, Start menu ads, and tracking.",
+                },
+                {
+                    idx: 3,
+                    icon: IconSet.Trash2,
+                    title: "Disk Cleanup",
+                    desc: root.storage-reclaim-total != ""
+                        ? ("Reclaim up to " + root.storage-reclaim-total + " in shader caches, temp folders, and crash dumps.")
+                        : "Reclaim DirectX shaders, temp files, browser caches, and crash dumps.",
+                },
+            ]: Rectangle {
+                height: 68px;
+                border-radius: Theme.r-card;
+                background: gta.has-hover ? Theme.card-hover : Theme.card;
+                border-width: 1px;
+                border-color: root.active-goal == g.idx ? Theme.accent : (gta.has-hover ? Theme.border-strong : Theme.border);
+                animate background { duration: 130ms; easing: ease-out; }
+                animate border-color { duration: 140ms; easing: ease-out; }
+                Rectangle {
+                    x: 1px; y: 1px;
+                    width: parent.width - 2px; height: 1px;
+                    background: Theme.specular;
+                }
+                if root.active-goal == g.idx: Rectangle {
+                    x: 0px; y: 14px;
+                    width: 3px; height: parent.height - 28px;
+                    border-radius: 2px;
+                    background: Theme.accent;
+                }
+                gta := TouchArea {
+                    mouse-cursor: root.has-scan ? pointer : default;
+                    enabled: root.has-scan;
+                    clicked => { root.goal-clicked(g.idx); }
+                }
+                HorizontalLayout {
+                    padding-left: 18px;
+                    padding-right: 16px;
+                    spacing: 16px;
+                    IconDisplay {
+                        icon: g.icon;
+                        size: 20px;
+                        stroke: root.active-goal == g.idx ? Theme.accent-text : Theme.text-secondary;
+                        stroke-width: 1.75;
+                        y: (parent.height - self.height) / 2;
+                    }
+                    VerticalLayout {
+                        horizontal-stretch: 1;
+                        alignment: center;
+                        spacing: 2px;
+                        Text { text: g.title; color: Theme.text; font-family: Theme.font; font-size: 14px; font-weight: 600; }
+                        Text { text: g.desc; color: Theme.text-secondary; font-family: Theme.font; font-size: 12px; overflow: elide; }
+                    }
+                    FluentButton {
+                        label: root.active-goal == g.idx ? "Staged" : "Stage";
+                        primary: root.active-goal == g.idx;
+                        enabled: root.has-scan;
+                        y: (parent.height - self.height) / 2;
+                        clicked => { root.goal-clicked(g.idx); }
+                    }
+                }
+            }
+        }
+    }
+}
+
+// =========================================================================
+// HEALTH — Calm Windows 11 Task Manager style Live Sensors
+// =========================================================================
+export component HealthView inherits ScrollView {
+    in property <[SubsystemData]> subsystems;
+    in property <int> active-device: 0;
+    in property <string> tab-cpu-val: "--";
+    in property <string> tab-ram-val: "--";
+    in property <string> tab-disk-val: "--";
+    in property <string> tab-net-val: "--";
+    in property <string> tab-gpu-val: "--";
+    in property <string> tab-bat-val: "AC";
+    in property <string> chart-title: "CPU utilization";
+    in property <string> chart-subtitle: "";
+    in property <string> chart-primary-val: "--";
+    in property <string> chart-legend-a: "Utilization";
+    in property <string> chart-legend-b: "";
+    in property <string> chart-line-a;
+    in property <string> chart-area-a;
+    in property <string> chart-line-b;
+    in property <string> chart-area-b;
+    in property <float> chart-dot-x: -1.0;
+    in property <float> chart-dot-y: 0.5;
+    in property <string> chart-avg-text: "";
+    in property <string> chart-peak-text: "";
+    in property <string> chart-y-max: "100%";
+    in property <string> chart-y-mid: "50%";
+    in property <string> chart-y-min: "0%";
+    in property <string> chart-empty: "Waiting for telemetry samples...";
+    in property <string> detail-1-label;
+    in property <string> detail-1-val;
+    in property <string> detail-2-label;
+    in property <string> detail-2-val;
+    in property <string> detail-3-label;
+    in property <string> detail-3-val;
+    in property <string> detail-4-label;
+    in property <string> detail-4-val;
+    in property <string> detail-note;
+    in property <[CoreMetricData]> cpu-cores;
+    in property <float> mem-used-ratio: 0;
+    in property <float> vram-used-ratio: -1;
+    in property <float> bat-pct: 0;
+    in property <bool> has-battery: false;
+    in property <bool> flushing-ram: false;
+    in property <[DriveItemData]> drives;
+    in property <[ProcessItemData]> processes;
+
+    callback device-selected(int);
+    callback flush-ram-clicked;
+
+    content-width: self.width;
+
+    VerticalLayout {
+        width: parent.width;
+        padding-left: 36px;
+        padding-right: 36px;
+        padding-top: 24px;
+        padding-bottom: 28px;
+        spacing: 18px;
+        alignment: start;
+
+        VerticalLayout {
+            spacing: 2px;
+            Text { text: "Live Sensors"; color: Theme.text; font-family: Theme.font; font-size: 26px; font-weight: 600; letter-spacing: -0.4px; }
+            Text { text: "Real-time 60-second hardware activity, storage volumes, and top processes"; color: Theme.text-secondary; font-family: Theme.font; font-size: 13px; }
+        }
+
+        // Calm subsystem health score pills
+        if root.subsystems.length > 0: HorizontalLayout {
+            spacing: 8px;
+            for sub in root.subsystems: Rectangle {
+                min-width: 0px; preferred-width: 0px; horizontal-stretch: 1;
+                height: 36px; border-radius: 6px;
+                background: Theme.card; border-width: 1px; border-color: Theme.border;
+                HorizontalLayout {
+                    padding-left: 11px; padding-right: 11px;
+                    alignment: space-between;
+                    HorizontalLayout {
+                        spacing: 6px;
+                        Rectangle {
+                            width: 6px; height: 6px; border-radius: 3px;
+                            y: (parent.height - self.height) / 2;
+                            background: sub.tone == 0 ? Theme.ok : sub.tone == 1 ? Theme.warn : Theme.danger;
+                        }
+                        Text { text: sub.label; color: Theme.text-secondary; font-family: Theme.font; font-size: 12px; vertical-alignment: center; overflow: elide; }
+                    }
+                    Text { text: sub.score; color: Theme.text; font-family: Theme.font-mono; font-size: 12px; font-weight: 500; vertical-alignment: center; }
+                }
+            }
+        }
+
+        // Device selector cards (Task Manager left strip turned clean horizontal)
+        HorizontalLayout {
+            spacing: 8px;
+            for dev in [
+                { idx: 0, name: "CPU", val: root.tab-cpu-val },
+                { idx: 1, name: "Memory", val: root.tab-ram-val },
+                { idx: 2, name: "Disk", val: root.tab-disk-val },
+                { idx: 3, name: "Network", val: root.tab-net-val },
+                { idx: 4, name: "GPU", val: root.tab-gpu-val },
+                { idx: 5, name: "Battery", val: root.tab-bat-val },
+            ]: Rectangle {
+                min-width: 0px; preferred-width: 0px; horizontal-stretch: 1;
+                height: 60px; border-radius: Theme.r-card;
+                background: root.active-device == dev.idx ? Theme.nav-active : (dta.has-hover ? Theme.card-hover : Theme.card);
+                border-width: 1px;
+                border-color: root.active-device == dev.idx ? Theme.accent.with-alpha(0.55) : (dta.has-hover ? Theme.border-strong : Theme.border);
+                animate background { duration: 130ms; easing: ease-out; }
+                animate border-color { duration: 140ms; easing: ease-out; }
+                if root.active-device == dev.idx: Rectangle {
+                    x: 12px; y: parent.height - 2px;
+                    width: parent.width - 24px; height: 2px;
+                    border-radius: 1px;
+                    background: Theme.accent;
+                }
+                dta := TouchArea {
+                    mouse-cursor: pointer;
+                    clicked => { root.device-selected(dev.idx); }
+                }
+                VerticalLayout {
+                    padding-left: 12px; padding-right: 12px; alignment: center; spacing: 2px;
+                    Text { text: dev.name; color: Theme.text-secondary; font-family: Theme.font; font-size: 11px; }
+                    Text { text: dev.val; color: Theme.text; font-family: Theme.font; font-size: 16px; font-weight: 600; overflow: elide; }
+                }
+            }
+        }
+
+        // Main chart card
+        Rectangle {
+            border-radius: Theme.r-card;
+            background: Theme.card;
+            border-width: 1px;
+            border-color: Theme.border;
+            VerticalLayout {
+                padding: 20px;
+                spacing: 14px;
+
+                HorizontalLayout {
+                    alignment: space-between;
+                    VerticalLayout {
+                        spacing: 2px;
+                        Text { text: root.chart-title; color: Theme.text; font-family: Theme.font; font-size: 18px; font-weight: 600; }
+                        Text { text: root.chart-subtitle; color: Theme.text-secondary; font-family: Theme.font; font-size: 12px; }
+                    }
+                    HorizontalLayout {
+                        spacing: 18px;
+                        if root.chart-avg-text != "": VerticalLayout {
+                            alignment: center;
+                            Text { text: "Average"; color: Theme.text-tertiary; font-family: Theme.font; font-size: 11px; horizontal-alignment: right; }
+                            Text { text: root.chart-avg-text; color: Theme.text-secondary; font-family: Theme.font; font-size: 13px; font-weight: 600; horizontal-alignment: right; }
+                        }
+                        if root.chart-peak-text != "": VerticalLayout {
+                            alignment: center;
+                            Text { text: "Peak"; color: Theme.text-tertiary; font-family: Theme.font; font-size: 11px; horizontal-alignment: right; }
+                            Text { text: root.chart-peak-text; color: Theme.accent-text; font-family: Theme.font; font-size: 13px; font-weight: 600; horizontal-alignment: right; }
+                        }
+                        Text {
+                            text: root.chart-primary-val;
+                            color: Theme.text;
+                            font-family: Theme.font;
+                            font-size: 28px;
+                            font-weight: 600;
+                            vertical-alignment: center;
+                        }
+                        if root.active-device == 1: FluentButton {
+                            label: root.flushing-ram ? "Trimming..." : "Free up RAM";
+                            enabled: !root.flushing-ram;
+                            y: (parent.height - self.height) / 2;
+                            clicked => { root.flush-ram-clicked(); }
+                        }
+                    }
+                }
+
+                FluentChart {
+                    plot-height: 196px;
+                    legend-a: root.chart-legend-a;
+                    legend-b: root.chart-legend-b;
+                    line-a: root.chart-line-a;
+                    area-a: root.chart-area-a;
+                    line-b: root.chart-line-b;
+                    area-b: root.chart-area-b;
+                    dot-x: root.chart-dot-x;
+                    dot-y: root.chart-dot-y;
+                    y-max: root.chart-y-max;
+                    y-mid: root.chart-y-mid;
+                    y-min: root.chart-y-min;
+                    empty-text: root.chart-empty;
+                }
+
+                // 4 clean detail stats
+                HorizontalLayout {
+                    spacing: 12px;
+                    for d in [
+                        { l: root.detail-1-label, v: root.detail-1-val },
+                        { l: root.detail-2-label, v: root.detail-2-val },
+                        { l: root.detail-3-label, v: root.detail-3-val },
+                        { l: root.detail-4-label, v: root.detail-4-val },
+                    ]: VerticalLayout {
+                        min-width: 0px; preferred-width: 0px; horizontal-stretch: 1;
+                        spacing: 2px;
+                        Text { text: d.l; color: Theme.text-tertiary; font-family: Theme.font; font-size: 11px; overflow: elide; }
+                        Text { text: d.v; color: Theme.text; font-family: Theme.font; font-size: 14px; font-weight: 600; overflow: elide; }
+                    }
+                }
+
+                if root.active-device == 1: VerticalLayout {
+                    spacing: 6px;
+                    Text { text: "Physical memory allocation"; color: Theme.text-secondary; font-family: Theme.font; font-size: 12px; }
+                    FluentProgressBar { value: root.mem-used-ratio; bar-color: root.mem-used-ratio > 0.85 ? Theme.warn : Theme.accent; }
+                }
+                if root.active-device == 4 && root.vram-used-ratio >= 0.0: VerticalLayout {
+                    spacing: 6px;
+                    Text { text: "Dedicated VRAM allocation"; color: Theme.text-secondary; font-family: Theme.font; font-size: 12px; }
+                    FluentProgressBar { value: root.vram-used-ratio; bar-color: Theme.accent; }
+                }
+                if root.active-device == 5 && root.has-battery: VerticalLayout {
+                    spacing: 6px;
+                    Text { text: "Battery charge level"; color: Theme.text-secondary; font-family: Theme.font; font-size: 12px; }
+                    FluentProgressBar { value: root.bat-pct / 100.0; bar-color: root.bat-pct > 25.0 ? Theme.ok : Theme.warn; }
+                }
+
+                if root.active-device == 0 && root.cpu-cores.length > 0: VerticalLayout {
+                    spacing: 6px;
+                    Text { text: "Logical core load"; color: Theme.text-secondary; font-family: Theme.font; font-size: 12px; }
+                    HorizontalLayout {
+                        spacing: 4px; height: 48px;
+                        for c in root.cpu-cores: VerticalLayout {
+                            horizontal-stretch: 1; spacing: 2px;
+                            Rectangle {
+                                vertical-stretch: 1; border-radius: 3px; background: Theme.track; clip: true;
+                                Rectangle {
+                                    x: 0px; width: parent.width;
+                                    height: parent.height * Math.clamp(c.pct / 100.0, 0.04, 1.0);
+                                    y: parent.height - self.height;
+                                    background: c.pct > 85.0 ? Theme.warn : Theme.accent;
+                                    animate height { duration: 280ms; easing: cubic-bezier(0.16, 1.0, 0.3, 1.0); }
+                                    animate y { duration: 280ms; easing: cubic-bezier(0.16, 1.0, 0.3, 1.0); }
+                                }
+                            }
+                            Text { text: c.label; color: Theme.text-tertiary; font-family: Theme.font; font-size: 9px; horizontal-alignment: center; }
+                        }
+                    }
+                }
+
+                if root.detail-note != "": FluentInfoBar {
+                    title: "Sensor note";
+                    message: root.detail-note;
+                    kind: 0;
+                }
+            }
+        }
+
+        // Bottom 2-col clean Win11 group cards: Drives + Processes
+        HorizontalLayout {
+            spacing: 12px;
+            Rectangle {
+                min-width: 0px; preferred-width: 0px; horizontal-stretch: 1;
+                border-radius: Theme.r-card; background: Theme.card; border-width: 1px; border-color: Theme.border;
+                VerticalLayout {
+                    padding: 16px; spacing: 12px; alignment: start;
+                    Text { text: "Drives"; color: Theme.text; font-family: Theme.font; font-size: 14px; font-weight: 600; }
+                    if root.drives.length == 0: Text { text: "Waiting for disk scan..."; color: Theme.text-tertiary; font-family: Theme.font; font-size: 12px; }
+                    for d in root.drives: VerticalLayout {
+                        spacing: 6px;
+                        HorizontalLayout {
+                            alignment: space-between;
+                            HorizontalLayout {
+                                spacing: 8px;
+                                FluentTag { text: d.letter; kind: 0; y: (parent.height - self.height) / 2; }
+                                Text { text: d.model; color: Theme.text; font-family: Theme.font; font-size: 13px; font-weight: 600; overflow: elide; vertical-alignment: center; }
+                            }
+                            FluentTag { text: d.health-label; kind: d.healthy ? 1 : 2; y: (parent.height - self.height) / 2; }
+                        }
+                        FluentProgressBar { value: d.used-pct / 100.0; bar-color: d.used-pct > 90.0 ? Theme.danger : Theme.accent; }
+                        HorizontalLayout {
+                            alignment: space-between;
+                            Text { text: d.bus-type + " · " + Math.round(d.used-pct) + "% used"; color: Theme.text-tertiary; font-family: Theme.font; font-size: 11px; }
+                            Text { text: d.free-label + " free of " + d.total-label; color: Theme.text-secondary; font-family: Theme.font; font-size: 11px; }
+                        }
+                    }
+                }
+            }
+            Rectangle {
+                min-width: 0px; preferred-width: 0px; horizontal-stretch: 1;
+                border-radius: Theme.r-card; background: Theme.card; border-width: 1px; border-color: Theme.border;
+                VerticalLayout {
+                    padding: 16px; spacing: 8px; alignment: start;
+                    HorizontalLayout {
+                        alignment: space-between;
+                        Text { text: "Top memory processes"; color: Theme.text; font-family: Theme.font; font-size: 14px; font-weight: 600; vertical-alignment: center; }
+                        FluentButton {
+                            label: root.flushing-ram ? "Trimming..." : "Free up RAM";
+                            enabled: !root.flushing-ram;
+                            btn-height: 26px;
+                            clicked => { root.flush-ram-clicked(); }
+                        }
+                    }
+                    if root.processes.length == 0: Text { text: "Waiting for process list..."; color: Theme.text-tertiary; font-family: Theme.font; font-size: 12px; }
+                    for p in root.processes: HorizontalLayout {
+                        spacing: 10px; height: 26px;
+                        Text { text: p.name; color: Theme.text; font-family: Theme.font; font-size: 13px; vertical-alignment: center; overflow: elide; horizontal-stretch: 1; }
+                        Text { text: p.pid; color: Theme.text-tertiary; font-family: Theme.font; font-size: 11px; vertical-alignment: center; width: 46px; horizontal-alignment: right; }
+                        FluentProgressBar { value: p.ram-pct; width: 64px; y: (parent.height - self.height) / 2; }
+                        Text { text: p.ram-label; color: Theme.text-secondary; font-family: Theme.font; font-size: 12px; font-weight: 600; vertical-alignment: center; width: 62px; horizontal-alignment: right; }
+                    }
+                }
+            }
+        }
+    }
+}
+
+// =========================================================================
+// MODULE VIEW — Win11 Settings toggles (Perf/Privacy) & Winhance list (Apps/Edge/Storage)
+// =========================================================================
+export component ModuleView inherits ScrollView {
+    in property <string> module-title;
+    in property <string> module-subtitle;
+    in property <int> module-kind: 0; // 0 Perf, 1 Privacy, 2 Apps, 3 Edge, 4 Space
+    in property <string> active-preset: "off";
+    in property <string> summary-text: "";
+    in property <float> storage-selected-ratio: 0.0;
+    in property <string> storage-bar-label: "";
+    in property <bool> installed-only: true;
+    in property <bool> pending-only: false;
+    in-out property <string> search-query: "";
+    in property <[ActionRowPair]> row-pairs;
+    in property <bool> scanning: false;
+
+    callback preset-clicked(string);
+    callback search-edited(string);
+    callback installed-only-toggled(bool);
+    callback pending-only-toggled(bool);
+    callback select-all-clicked;
+    callback select-recommended-clicked;
+    callback clear-group-clicked;
+    callback item-toggled(string);
+    callback item-expand-toggled(string);
+
+    content-width: self.width;
+
+    VerticalLayout {
+        width: parent.width;
+        padding-left: 36px;
+        padding-right: 36px;
+        padding-top: 24px;
+        padding-bottom: 28px;
+        spacing: 16px;
+        alignment: start;
+
+        // Clean Windows 11 Header + Search Box
+        HorizontalLayout {
+            alignment: space-between;
+            spacing: 16px;
+            VerticalLayout {
+                spacing: 2px;
+                horizontal-stretch: 1;
+                Text { text: root.module-title; color: Theme.text; font-family: Theme.font; font-size: 26px; font-weight: 600; }
+                Text { text: root.module-subtitle; color: Theme.text-secondary; font-family: Theme.font; font-size: 13px; }
+            }
+            FluentSearchBox {
+                width: 240px;
+                placeholder: "Filter items...";
+                text <=> root.search-query;
+                y: (parent.height - self.height) / 2;
+                edited(q) => { root.search-edited(q); }
+            }
+        }
+
+        // Edge / WebView2 caution InfoBar
+        if root.module-kind == 3: FluentInfoBar {
+            title: "WebView2 Runtime is unlocked and removable";
+            message: "WinPurge is a pure native Rust app and does not use Edge WebView2. Removing WebView2 may affect other apps that embed Edge (such as Widgets, Teams, or Outlook).";
+            kind: 1;
+        }
+
+        // Quiet toolbar row (presets / bulk actions + filter toggle + summary)
+        HorizontalLayout {
+            alignment: space-between;
+            spacing: 12px;
+
+            HorizontalLayout {
+                spacing: 4px;
+                if root.module-kind == 0 || root.module-kind == 1: HorizontalLayout {
+                    spacing: 4px;
+                    SegButton { label: "Off"; active: root.active-preset == "off"; clicked => { root.preset-clicked("off"); } }
+                    SegButton { label: "Safe"; active: root.active-preset == "safe"; clicked => { root.preset-clicked("safe"); } }
+                    SegButton { label: "Recommended"; active: root.active-preset == "recommended"; clicked => { root.preset-clicked("recommended"); } }
+                    if root.module-kind == 0: SegButton { label: "Gaming"; active: root.active-preset == "gaming"; clicked => { root.preset-clicked("gaming"); } }
+                    SegButton { label: "Advanced"; active: root.active-preset == "advanced"; clicked => { root.preset-clicked("advanced"); } }
+                }
+                if root.module-kind >= 2: HorizontalLayout {
+                    spacing: 8px;
+                    FluentButton { label: "Select recommended"; btn-height: 30px; clicked => { root.select-recommended-clicked(); } }
+                    FluentButton { label: "Select all"; btn-height: 30px; clicked => { root.select-all-clicked(); } }
+                    FluentButton { label: "Clear"; btn-height: 30px; clicked => { root.clear-group-clicked(); } }
+                }
+            }
+
+            HorizontalLayout {
+                spacing: 14px;
+                if root.module-kind == 2: HorizontalLayout {
+                    spacing: 8px;
+                    Text { text: "Installed only"; color: Theme.text-secondary; font-family: Theme.font; font-size: 12px; vertical-alignment: center; }
+                    FluentToggle {
+                        checked: root.installed-only;
+                        y: (parent.height - self.height) / 2;
+                        toggled => { root.installed-only-toggled(!root.installed-only); }
+                    }
+                }
+                if root.module-kind == 0 || root.module-kind == 1: HorizontalLayout {
+                    spacing: 8px;
+                    Text { text: "Pending only"; color: Theme.text-secondary; font-family: Theme.font; font-size: 12px; vertical-alignment: center; }
+                    FluentToggle {
+                        checked: root.pending-only;
+                        y: (parent.height - self.height) / 2;
+                        toggled => { root.pending-only-toggled(!root.pending-only); }
+                    }
+                }
+                if root.summary-text != "": Text {
+                    text: root.summary-text;
+                    color: Theme.text-tertiary;
+                    font-family: Theme.font;
+                    font-size: 12px;
+                    vertical-alignment: center;
+                }
+            }
+        }
+
+        // Storage staged reclaim bar
+        if root.module-kind == 4 && root.storage-bar-label != "": VerticalLayout {
+            spacing: 6px;
+            HorizontalLayout {
+                alignment: space-between;
+                Text { text: "Staged disk cleanup"; color: Theme.text-secondary; font-family: Theme.font; font-size: 12px; }
+                Text { text: root.storage-bar-label; color: Theme.text; font-family: Theme.font; font-size: 12px; font-weight: 600; }
+            }
+            FluentProgressBar { value: root.storage-selected-ratio; }
+        }
+
+        // Scanning state
+        if root.scanning && root.row-pairs.length == 0: Rectangle {
+            border-radius: Theme.r-card; background: Theme.card; border-width: 1px; border-color: Theme.border;
+            VerticalLayout {
+                padding: 28px; spacing: 12px; alignment: center;
+                Text { text: "Scanning Windows configuration..."; color: Theme.text-secondary; font-family: Theme.font; font-size: 13px; horizontal-alignment: center; }
+                FluentProgressBar { indeterminate: true; width: 240px; x: (parent.width - self.width) / 2; }
+            }
+        }
+
+        // Performance & Privacy: Single-column Windows 11 SettingsCard rows!
+        if (root.module-kind == 0 || root.module-kind == 1) && root.row-pairs.length > 0: VerticalLayout {
+            spacing: 6px;
+            for pair in root.row-pairs: VerticalLayout {
+                spacing: 6px;
+                if pair.has-left: SettingsToggleRow {
+                    item: pair.left;
+                    toggled(id) => { root.item-toggled(id); }
+                    expand-toggled(id) => { root.item-expand-toggled(id); }
+                }
+                if pair.has-right: SettingsToggleRow {
+                    item: pair.right;
+                    toggled(id) => { root.item-toggled(id); }
+                    expand-toggled(id) => { root.item-expand-toggled(id); }
+                }
+            }
+        }
+
+        // Apps, Edge & WebView2, Storage: Authentic Winhance clean grouped list!
+        if root.module-kind >= 2 && root.row-pairs.length > 0: Rectangle {
+            border-radius: Theme.r-card;
+            background: Theme.card;
+            border-width: 1px;
+            border-color: Theme.border;
+            clip: true;
+
+            VerticalLayout {
+                for pair[i] in root.row-pairs: VerticalLayout {
+                    if pair.has-left: WinhanceItemRow {
+                        item: pair.left;
+                        show-divider: pair.has-right || i < root.row-pairs.length - 1;
+                        toggled(id) => { root.item-toggled(id); }
+                        expand-toggled(id) => { root.item-expand-toggled(id); }
+                    }
+                    if pair.has-right: WinhanceItemRow {
+                        item: pair.right;
+                        show-divider: i < root.row-pairs.length - 1;
+                        toggled(id) => { root.item-toggled(id); }
+                        expand-toggled(id) => { root.item-expand-toggled(id); }
+                    }
+                }
+            }
+        }
+
+        if !root.scanning && root.row-pairs.length == 0: Rectangle {
+            height: 88px; border-radius: Theme.r-card;
+            background: Theme.card; border-width: 1px; border-color: Theme.border;
+            Text {
+                text: "No items match your current filter.";
+                color: Theme.text-tertiary;
+                font-family: Theme.font;
+                font-size: 13px;
+                horizontal-alignment: center;
+                vertical-alignment: center;
+            }
+        }
+    }
+}
+
+// =========================================================================
+// SETTINGS — Pure Windows 11 Settings vertical SettingsCard stack
+// =========================================================================
+export component SettingsView inherits ScrollView {
+    in property <bool> is-light: false;
+    in property <bool> opt-restore-point: true;
+    in property <bool> opt-dry-run: false;
+    in property <bool> opt-show-terminal: false;
+    in property <bool> is-elevated: false;
+    in property <string> status-note: "";
+    in property <string> app-version: "2.1.0";
+
+    callback theme-set(bool);
+    callback restore-point-toggled(bool);
+    callback dry-run-toggled(bool);
+    callback show-terminal-toggled(bool);
+    callback export-preset;
+    callback import-preset;
+    callback open-revert-modal;
+    callback open-log-modal;
+    callback elevate-clicked;
+
+    content-width: self.width;
+
+    VerticalLayout {
+        width: parent.width;
+        padding-left: 36px;
+        padding-right: 36px;
+        padding-top: 20px;
+        padding-bottom: 22px;
+        spacing: 16px;
+        alignment: start;
+
+        VerticalLayout {
+            spacing: 2px;
+            Text { text: "Settings"; color: Theme.text; font-family: Theme.font; font-size: 26px; font-weight: 600; }
+            Text { text: "Appearance, safety controls, preset files, and recovery"; color: Theme.text-secondary; font-family: Theme.font; font-size: 13px; }
+        }
+
+        if root.status-note != "": FluentInfoBar {
+            title: root.status-note;
+            kind: 0;
+        }
+
+        // Appearance & Privileges
+        VerticalLayout {
+            spacing: 6px;
+            Text { text: "Appearance & access"; color: Theme.text; font-family: Theme.font; font-size: 14px; font-weight: 600; }
+
+            Rectangle {
+                height: 58px; border-radius: Theme.r-card; background: Theme.card; border-width: 1px; border-color: Theme.border;
+                HorizontalLayout {
+                    padding-left: 18px; padding-right: 16px; spacing: 14px;
+                    IconDisplay { icon: root.is-light ? IconSet.Sun : IconSet.Moon; size: 18px; stroke: Theme.text-secondary; stroke-width: 1.75; y: (parent.height - self.height) / 2; }
+                    VerticalLayout {
+                        horizontal-stretch: 1; alignment: center; spacing: 2px;
+                        Text { text: "App theme"; color: Theme.text; font-family: Theme.font; font-size: 14px; font-weight: 600; }
+                        Text { text: "Choose dark Mica charcoal or crisp light mode"; color: Theme.text-secondary; font-family: Theme.font; font-size: 12px; }
+                    }
+                    HorizontalLayout {
+                        spacing: 4px;
+                        SegButton { label: "Dark"; active: !root.is-light; y: (parent.height - self.height) / 2; clicked => { root.theme-set(false); } }
+                        SegButton { label: "Light"; active: root.is-light; y: (parent.height - self.height) / 2; clicked => { root.theme-set(true); } }
+                    }
+                }
+            }
+
+            Rectangle {
+                height: 58px; border-radius: Theme.r-card; background: Theme.card; border-width: 1px; border-color: Theme.border;
+                HorizontalLayout {
+                    padding-left: 18px; padding-right: 16px; spacing: 14px;
+                    IconDisplay { icon: IconSet.ShieldCheck; size: 18px; stroke: Theme.text-secondary; stroke-width: 1.75; y: (parent.height - self.height) / 2; }
+                    VerticalLayout {
+                        horizontal-stretch: 1; alignment: center; spacing: 2px;
+                        Text { text: "Administrator access"; color: Theme.text; font-family: Theme.font; font-size: 14px; font-weight: 600; }
+                        Text {
+                            text: root.is-elevated ? "Running elevated with full system permissions" : "Standard user — elevate to modify system settings";
+                            color: Theme.text-secondary; font-family: Theme.font; font-size: 12px;
+                        }
+                    }
+                    if root.is-elevated: FluentTag { text: "Elevated"; kind: 1; y: (parent.height - self.height) / 2; }
+                    if !root.is-elevated: FluentButton { label: "Relaunch as admin"; primary: true; y: (parent.height - self.height) / 2; clicked => { root.elevate-clicked(); } }
+                }
+            }
+        }
+
+        // Execution & Safety
+        VerticalLayout {
+            spacing: 6px;
+            Text { text: "Execution & safety"; color: Theme.text; font-family: Theme.font; font-size: 14px; font-weight: 600; }
+
+            Rectangle {
+                height: 58px; border-radius: Theme.r-card; background: Theme.card; border-width: 1px; border-color: Theme.border;
+                HorizontalLayout {
+                    padding-left: 18px; padding-right: 16px; spacing: 14px;
+                    VerticalLayout {
+                        horizontal-stretch: 1; alignment: center; spacing: 2px;
+                        Text { text: "Create restore point"; color: Theme.text; font-family: Theme.font; font-size: 14px; font-weight: 600; }
+                        Text { text: "Capture a Windows System Restore snapshot before applying changes"; color: Theme.text-secondary; font-family: Theme.font; font-size: 12px; }
+                    }
+                    FluentToggle { show-text: true; checked: root.opt-restore-point; y: (parent.height - self.height) / 2; toggled => { root.restore-point-toggled(!root.opt-restore-point); } }
+                }
+            }
+            Rectangle {
+                height: 58px; border-radius: Theme.r-card; background: Theme.card; border-width: 1px; border-color: Theme.border;
+                HorizontalLayout {
+                    padding-left: 18px; padding-right: 16px; spacing: 14px;
+                    VerticalLayout {
+                        horizontal-stretch: 1; alignment: center; spacing: 2px;
+                        Text { text: "Dry run mode"; color: Theme.text; font-family: Theme.font; font-size: 14px; font-weight: 600; }
+                        Text { text: "Preview every action in the activity log without modifying Windows"; color: Theme.text-secondary; font-family: Theme.font; font-size: 12px; }
+                    }
+                    FluentToggle { show-text: true; checked: root.opt-dry-run; y: (parent.height - self.height) / 2; toggled => { root.dry-run-toggled(!root.opt-dry-run); } }
+                }
+            }
+            Rectangle {
+                height: 58px; border-radius: Theme.r-card; background: Theme.card; border-width: 1px; border-color: Theme.border;
+                HorizontalLayout {
+                    padding-left: 18px; padding-right: 16px; spacing: 14px;
+                    VerticalLayout {
+                        horizontal-stretch: 1; alignment: center; spacing: 2px;
+                        Text { text: "Show PowerShell window"; color: Theme.text; font-family: Theme.font; font-size: 14px; font-weight: 600; }
+                        Text { text: "Keep the PowerShell runner visible while tasks execute"; color: Theme.text-secondary; font-family: Theme.font; font-size: 12px; }
+                    }
+                    FluentToggle { show-text: true; checked: root.opt-show-terminal; y: (parent.height - self.height) / 2; toggled => { root.show-terminal-toggled(!root.opt-show-terminal); } }
+                }
+            }
+        }
+
+        // Presets & Recovery
+        VerticalLayout {
+            spacing: 6px;
+            Text { text: "Presets & recovery"; color: Theme.text; font-family: Theme.font; font-size: 14px; font-weight: 600; }
+
+            Rectangle {
+                height: 58px; border-radius: Theme.r-card; background: Theme.card; border-width: 1px; border-color: Theme.border;
+                HorizontalLayout {
+                    padding-left: 18px; padding-right: 16px; spacing: 14px;
+                    IconDisplay { icon: IconSet.FolderOpen; size: 18px; stroke: Theme.text-secondary; stroke-width: 1.75; y: (parent.height - self.height) / 2; }
+                    VerticalLayout {
+                        horizontal-stretch: 1; alignment: center; spacing: 2px;
+                        Text { text: "Saved presets (JSON)"; color: Theme.text; font-family: Theme.font; font-size: 14px; font-weight: 600; }
+                        Text { text: "Export or import your staged tweaks (validated, 1 MB limit)"; color: Theme.text-secondary; font-family: Theme.font; font-size: 12px; }
+                    }
+                    HorizontalLayout {
+                        spacing: 8px;
+                        FluentButton { label: "Export"; has-icon: true; icon: IconSet.Download; y: (parent.height - self.height) / 2; clicked => { root.export-preset(); } }
+                        FluentButton { label: "Import"; has-icon: true; icon: IconSet.Upload; y: (parent.height - self.height) / 2; clicked => { root.import-preset(); } }
+                    }
+                }
+            }
+
+            Rectangle {
+                height: 58px; border-radius: Theme.r-card; background: Theme.card; border-width: 1px; border-color: Theme.border;
+                HorizontalLayout {
+                    padding-left: 18px; padding-right: 16px; spacing: 14px;
+                    IconDisplay { icon: IconSet.RotateCcw; size: 18px; stroke: Theme.text-secondary; stroke-width: 1.75; y: (parent.height - self.height) / 2; }
+                    VerticalLayout {
+                        horizontal-stretch: 1; alignment: center; spacing: 2px;
+                        Text { text: "Restore Windows defaults"; color: Theme.text; font-family: Theme.font; font-size: 14px; font-weight: 600; }
+                        Text { text: "Revert registry, service, privacy, and power tweaks using saved backups"; color: Theme.text-secondary; font-family: Theme.font; font-size: 12px; }
+                    }
+                    HorizontalLayout {
+                        spacing: 8px;
+                        FluentButton { label: "View log"; has-icon: true; icon: IconSet.Terminal; y: (parent.height - self.height) / 2; clicked => { root.open-log-modal(); } }
+                        FluentButton { label: "Restore defaults"; danger: true; y: (parent.height - self.height) / 2; clicked => { root.open-revert-modal(); } }
+                    }
+                }
+            }
+
+            Rectangle {
+                height: 54px; border-radius: Theme.r-card; background: Theme.card; border-width: 1px; border-color: Theme.border;
+                HorizontalLayout {
+                    padding-left: 18px; padding-right: 18px; alignment: space-between;
+                    Text { text: "WinPurge v" + root.app-version; color: Theme.text; font-family: Theme.font; font-size: 13px; font-weight: 600; vertical-alignment: center; }
+                    Text { text: "Pure native Rust + Slint · Zero WebView2"; color: Theme.text-tertiary; font-family: Theme.font; font-size: 12px; vertical-alignment: center; }
+                }
+            }
+        }
+    }
+}

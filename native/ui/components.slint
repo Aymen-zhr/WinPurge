@@ -1,0 +1,926 @@
+import { IconDisplay, Icon, IconSet } from "@lucide";
+import { Theme, ActionItemData } from "theme.slint";
+
+// Authentic Windows 11 NavigationView list item (sliding indicator lives on parent rail)
+export component WinNavItem inherits Rectangle {
+    in property <string> label;
+    in property <Icon> icon;
+    in property <bool> active: false;
+    in property <bool> live-dot: false;
+    in property <bool> show-own-pill: false;
+    in property <int> badge-count: 0;
+    callback clicked;
+
+    height: 36px;
+    border-radius: 5px;
+    background: root.active ? Theme.nav-active : (ta.has-hover ? Theme.nav-hover : transparent);
+    animate background { duration: 120ms; easing: ease-out; }
+
+    if root.active && root.show-own-pill: Rectangle {
+        x: 0px;
+        y: (parent.height - 16px) / 2;
+        width: 3px;
+        height: 16px;
+        border-radius: 2px;
+        background: Theme.accent;
+    }
+
+    ta := TouchArea {
+        mouse-cursor: pointer;
+        clicked => { root.clicked(); }
+    }
+
+    HorizontalLayout {
+        padding-left: 12px;
+        padding-right: 10px;
+        spacing: 12px;
+
+        IconDisplay {
+            icon: root.icon;
+            size: 16px;
+            stroke: root.active ? Theme.text : Theme.text-secondary;
+            stroke-width: 1.75;
+            y: (parent.height - self.height) / 2;
+        }
+        Text {
+            text: root.label;
+            color: root.active ? Theme.text : Theme.text-secondary;
+            font-family: Theme.font;
+            font-size: 13px;
+            font-weight: root.active ? 600 : 500;
+            vertical-alignment: center;
+            overflow: elide;
+            horizontal-stretch: 1;
+            animate color { duration: 120ms; easing: ease-out; }
+        }
+        if root.live-dot: Rectangle {
+            width: 6px;
+            height: 6px;
+            border-radius: 3px;
+            background: Theme.ok;
+            opacity: 0.45 + 0.55 * Math.abs(Math.sin(animation-tick() / 16ms * 1.4deg));
+            y: (parent.height - self.height) / 2;
+        }
+        if root.badge-count > 0: Rectangle {
+            height: 18px;
+            min-width: 20px;
+            border-radius: 9px;
+            background: Theme.accent;
+            y: (parent.height - self.height) / 2;
+            HorizontalLayout {
+                padding-left: 6px;
+                padding-right: 6px;
+                Text {
+                    text: root.badge-count;
+                    color: Theme.on-accent;
+                    font-family: Theme.font;
+                    font-size: 11px;
+                    font-weight: 600;
+                    vertical-alignment: center;
+                    horizontal-alignment: center;
+                }
+            }
+        }
+    }
+}
+
+// Authentic Windows 11 Fluent 2 standard button with smooth hover/press transitions
+export component FluentButton inherits Rectangle {
+    in property <string> label;
+    in property <bool> has-icon: false;
+    in property <Icon> icon;
+    in property <bool> enabled: true;
+    in property <bool> primary: false;
+    in property <bool> danger: false;
+    in property <length> btn-height: 32px;
+    callback clicked;
+
+    height: root.btn-height;
+    border-radius: 5px;
+    horizontal-stretch: 0;
+    opacity: root.enabled ? 1.0 : 0.45;
+    background: (root.primary || root.danger)
+        ? (ta.pressed ? Theme.accent-pressed : ta.has-hover ? Theme.accent-hover : Theme.accent)
+        : (ta.pressed ? Theme.ctl-pressed : ta.has-hover ? Theme.ctl-hover : Theme.ctl-bg);
+    border-width: 1px;
+    border-color: (root.primary || root.danger) ? #00000024 : (ta.has-hover ? Theme.border-strong : Theme.ctl-border);
+    animate background { duration: 120ms; easing: ease-out; }
+    animate border-color { duration: 120ms; easing: ease-out; }
+    animate opacity { duration: 120ms; }
+
+    ta := TouchArea {
+        enabled: root.enabled;
+        mouse-cursor: root.enabled ? pointer : default;
+        clicked => { root.clicked(); }
+    }
+
+    HorizontalLayout {
+        padding-left: 14px;
+        padding-right: 14px;
+        spacing: 7px;
+        alignment: center;
+        if root.has-icon: Rectangle {
+            width: 14px;
+            height: root.btn-height;
+            IconDisplay {
+                icon: root.icon;
+                size: 14px;
+                stroke: (root.primary || root.danger) ? Theme.on-accent : Theme.text;
+                stroke-width: 1.8;
+                x: 0px;
+                y: (parent.height - self.height) / 2;
+            }
+        }
+        Text {
+            text: root.label;
+            color: (root.primary || root.danger) ? Theme.on-accent : Theme.text;
+            font-family: Theme.font;
+            font-size: 13px;
+            font-weight: 500;
+            vertical-alignment: center;
+            horizontal-alignment: center;
+        }
+    }
+}
+
+// Authentic WinUI 3 ToggleSwitch (spring-eased pill thumb with subtle press/hover stretch)
+export component FluentToggle inherits Rectangle {
+    in property <bool> checked: false;
+    in property <bool> enabled: true;
+    in property <bool> show-text: false;
+    callback toggled;
+
+    height: 24px;
+    width: root.show-text ? 72px : 40px;
+    opacity: root.enabled ? 1.0 : 0.45;
+    background: transparent;
+
+    ta := TouchArea {
+        enabled: root.enabled;
+        mouse-cursor: root.enabled ? pointer : default;
+        clicked => { root.toggled(); }
+    }
+
+    private property <length> thumb-w: ta.pressed ? 17px : ta.has-hover ? 14px : (root.checked ? 14px : 12px);
+    private property <length> thumb-h: root.checked || ta.has-hover ? 14px : 12px;
+
+    HorizontalLayout {
+        spacing: 8px;
+        alignment: end;
+        if root.show-text: Text {
+            text: root.checked ? "On" : "Off";
+            color: root.checked ? Theme.text : Theme.text-secondary;
+            font-family: Theme.font;
+            font-size: 12px;
+            font-weight: 500;
+            vertical-alignment: center;
+            animate color { duration: 140ms; }
+        }
+        Rectangle {
+            width: 40px;
+            height: 20px;
+            border-radius: 10px;
+            y: (parent.height - self.height) / 2;
+            background: root.checked
+                ? (ta.pressed ? Theme.accent-pressed : ta.has-hover ? Theme.accent-hover : Theme.accent)
+                : (ta.pressed ? Theme.ctl-pressed : ta.has-hover ? Theme.ctl-hover : transparent);
+            border-width: root.checked ? 0px : 1px;
+            border-color: ta.has-hover ? Theme.text-secondary : Theme.text-tertiary;
+            animate background { duration: 150ms; easing: ease-out; }
+            animate border-color { duration: 140ms; }
+
+            Rectangle {
+                x: root.checked ? (parent.width - self.width - 3px) : 3px;
+                y: (parent.height - self.height) / 2;
+                width: root.thumb-w;
+                height: root.thumb-h;
+                border-radius: self.height / 2;
+                background: root.checked ? #ffffff : Theme.text-secondary;
+                animate x { duration: 160ms; easing: cubic-bezier(0.2, 0.9, 0.2, 1.0); }
+                animate width { duration: 110ms; easing: ease-out; }
+                animate height { duration: 110ms; easing: ease-out; }
+                animate background { duration: 140ms; }
+            }
+        }
+    }
+}
+
+// Authentic Windows 11 CheckBox with smooth fill & check fade
+export component FluentCheck inherits Rectangle {
+    in property <bool> checked: false;
+    in property <bool> enabled: true;
+    callback toggled;
+
+    width: 18px;
+    height: 18px;
+    border-radius: 4px;
+    opacity: root.enabled ? 1.0 : 0.42;
+    background: root.checked
+        ? (ta.pressed ? Theme.accent-pressed : ta.has-hover ? Theme.accent-hover : Theme.accent)
+        : (ta.has-hover ? Theme.ctl-hover : transparent);
+    border-width: root.checked ? 0px : 1px;
+    border-color: ta.has-hover ? Theme.text-secondary : Theme.text-tertiary;
+    animate background { duration: 120ms; easing: ease-out; }
+    animate border-color { duration: 120ms; }
+
+    ta := TouchArea {
+        enabled: root.enabled;
+        mouse-cursor: root.enabled ? pointer : default;
+        clicked => { root.toggled(); }
+    }
+
+    IconDisplay {
+        icon: IconSet.Check;
+        size: 12px;
+        stroke: #ffffff;
+        stroke-width: 2.5;
+        x: 3px;
+        y: 3px;
+        opacity: root.checked ? 1.0 : 0.0;
+        animate opacity { duration: 110ms; easing: ease-out; }
+    }
+}
+
+// Authentic Windows 11 Search Box (center-out animated bottom focus underline)
+export component FluentSearchBox inherits Rectangle {
+    in-out property <string> text: "";
+    in property <string> placeholder: "Search...";
+    in property <string> shortcut-hint: "";
+    in property <bool> read-only: false;
+    private property <bool> input-focused: false;
+    callback edited(string);
+    callback accepted;
+    callback clicked;
+
+    height: 32px;
+    border-radius: 5px;
+    background: root.input-focused ? Theme.card-solid : Theme.input-bg;
+    border-width: 1px;
+    border-color: ta.has-hover || root.input-focused ? Theme.border-strong : Theme.ctl-border;
+    clip: true;
+    animate background { duration: 130ms; easing: ease-out; }
+    animate border-color { duration: 130ms; easing: ease-out; }
+
+    ta := TouchArea {
+        enabled: root.read-only;
+        mouse-cursor: root.read-only ? pointer : default;
+        clicked => { root.clicked(); }
+    }
+
+    HorizontalLayout {
+        padding-left: 10px;
+        padding-right: 10px;
+        spacing: 8px;
+        if !root.read-only: inp := TextInput {
+            text <=> root.text;
+            color: Theme.text;
+            font-family: Theme.font;
+            font-size: 13px;
+            vertical-alignment: center;
+            horizontal-stretch: 1;
+            changed has-focus => { root.input-focused = self.has-focus; }
+            edited => { root.edited(self.text); }
+            accepted => { root.accepted(); }
+        }
+        if root.read-only: Text {
+            text: root.placeholder;
+            color: Theme.text-tertiary;
+            font-family: Theme.font;
+            font-size: 13px;
+            vertical-alignment: center;
+            horizontal-stretch: 1;
+        }
+        if root.shortcut-hint != "": Rectangle {
+            height: 18px;
+            border-radius: 3px;
+            background: Theme.card-subtle;
+            border-width: 1px;
+            border-color: Theme.border;
+            y: (parent.height - self.height) / 2;
+            HorizontalLayout {
+                padding-left: 5px;
+                padding-right: 5px;
+                Text {
+                    text: root.shortcut-hint;
+                    color: Theme.text-tertiary;
+                    font-family: Theme.font-mono;
+                    font-size: 9px;
+                    font-weight: 500;
+                    vertical-alignment: center;
+                }
+            }
+        }
+        IconDisplay {
+            icon: IconSet.Search;
+            size: 13px;
+            stroke: root.input-focused ? Theme.accent-text : Theme.text-tertiary;
+            stroke-width: 1.8;
+            y: (parent.height - self.height) / 2;
+        }
+    }
+
+    if !root.read-only && root.text == "": Text {
+        x: 11px;
+        y: 0px;
+        height: parent.height;
+        text: root.placeholder;
+        color: Theme.text-tertiary;
+        font-family: Theme.font;
+        font-size: 13px;
+        vertical-alignment: center;
+    }
+
+    // Idle hairline
+    Rectangle {
+        y: parent.height - 1px;
+        height: 1px;
+        width: parent.width;
+        background: Theme.border-strong;
+    }
+    // Animated center-out accent line on focus
+    Rectangle {
+        y: parent.height - 2px;
+        height: 2px;
+        width: root.input-focused ? parent.width : 0px;
+        x: (parent.width - self.width) / 2;
+        background: Theme.accent;
+        animate width { duration: 190ms; easing: cubic-bezier(0.16, 1.0, 0.3, 1.0); }
+        animate x { duration: 190ms; easing: cubic-bezier(0.16, 1.0, 0.3, 1.0); }
+    }
+}
+
+export component FluentTag inherits Rectangle {
+    in property <string> text;
+    in property <int> kind: 0; // 0 neutral, 1 ok, 2 warn, 3 accent
+
+    height: 20px;
+    border-radius: 4px;
+    background: root.kind == 1 ? Theme.ok-bg
+        : root.kind == 2 ? Theme.warn-bg
+        : root.kind == 3 ? Theme.accent-soft
+        : Theme.ctl-bg;
+    border-width: 1px;
+    border-color: root.kind == 2 ? Theme.warn-border : transparent;
+
+    HorizontalLayout {
+        padding-left: 7px;
+        padding-right: 7px;
+        Text {
+            text: root.text;
+            color: root.kind == 1 ? Theme.ok
+                : root.kind == 2 ? Theme.warn
+                : root.kind == 3 ? Theme.accent-text
+                : Theme.text-secondary;
+            font-family: Theme.font;
+            font-size: 11px;
+            font-weight: 600;
+            vertical-alignment: center;
+        }
+    }
+}
+
+export component SegButton inherits Rectangle {
+    in property <string> label;
+    in property <bool> active: false;
+    callback clicked;
+
+    height: 30px;
+    border-radius: 5px;
+    background: root.active ? Theme.accent-soft : (ta.has-hover ? Theme.ctl-hover : transparent);
+    border-width: 1px;
+    border-color: root.active ? Theme.accent : transparent;
+    animate background { duration: 130ms; easing: ease-out; }
+    animate border-color { duration: 130ms; easing: ease-out; }
+
+    ta := TouchArea {
+        mouse-cursor: pointer;
+        clicked => { root.clicked(); }
+    }
+    HorizontalLayout {
+        padding-left: 12px;
+        padding-right: 12px;
+        Text {
+            text: root.label;
+            color: root.active ? Theme.accent-text : Theme.text-secondary;
+            font-family: Theme.font;
+            font-size: 12px;
+            font-weight: root.active ? 600 : 500;
+            vertical-alignment: center;
+            horizontal-alignment: center;
+            animate color { duration: 130ms; }
+        }
+    }
+}
+
+export component FluentInfoBar inherits Rectangle {
+    in property <string> title;
+    in property <string> message;
+    in property <int> kind: 0; // 0 info, 1 warning, 2 error, 3 success
+
+    border-radius: 6px;
+    background: root.kind == 1 ? Theme.warn-bg
+        : root.kind == 2 ? Theme.danger-bg
+        : root.kind == 3 ? Theme.ok-bg
+        : Theme.info-bg;
+    border-width: 1px;
+    border-color: root.kind == 1 ? Theme.warn-border : Theme.border;
+
+    HorizontalLayout {
+        padding-left: 14px;
+        padding-right: 14px;
+        padding-top: 11px;
+        padding-bottom: 11px;
+        spacing: 12px;
+
+        Rectangle {
+            width: 18px;
+            height: 18px;
+            border-radius: 9px;
+            y: 1px;
+            background: root.kind == 1 ? Theme.warn
+                : root.kind == 2 ? Theme.danger
+                : root.kind == 3 ? Theme.ok
+                : Theme.text-secondary;
+            Text {
+                text: root.kind == 1 || root.kind == 2 ? "!" : "i";
+                color: #141414;
+                font-family: Theme.font;
+                font-size: 11px;
+                font-weight: 700;
+                horizontal-alignment: center;
+                vertical-alignment: center;
+            }
+        }
+        VerticalLayout {
+            horizontal-stretch: 1;
+            spacing: 2px;
+            Text {
+                text: root.title;
+                color: Theme.text;
+                font-family: Theme.font;
+                font-size: 13px;
+                font-weight: 600;
+                wrap: word-wrap;
+            }
+            if root.message != "": Text {
+                text: root.message;
+                color: Theme.text-secondary;
+                font-family: Theme.font;
+                font-size: 12px;
+                wrap: word-wrap;
+            }
+        }
+    }
+}
+
+export component SettingsToggleRow inherits Rectangle {
+    in property <ActionItemData> item;
+    callback toggled(string);
+    callback expand-toggled(string);
+
+    border-radius: Theme.r-card;
+    background: ta.has-hover ? Theme.card-hover : Theme.card;
+    border-width: 1px;
+    border-color: ta.has-hover ? Theme.border-strong : Theme.border;
+    vertical-stretch: 0;
+    opacity: root.item.disabled && !root.item.is-applied ? 0.55 : 1.0;
+    animate background { duration: 130ms; easing: ease-out; }
+    animate border-color { duration: 130ms; easing: ease-out; }
+
+    ta := TouchArea {}
+
+    // Subtle WinUI 3 inner top highlight sheen
+    Rectangle {
+        x: 1px; y: 1px;
+        width: parent.width - 2px; height: 1px;
+        background: Theme.specular;
+    }
+
+    // Crisp 3px left accent indicator when staged (not yet applied)
+    if root.item.is-selected && !root.item.is-applied: Rectangle {
+        x: 0px; y: 12px;
+        width: 3px; height: parent.height - 24px;
+        border-radius: 2px;
+        background: Theme.accent;
+    }
+
+    VerticalLayout {
+        padding-left: 18px;
+        padding-right: 16px;
+        padding-top: 13px;
+        padding-bottom: 13px;
+        spacing: 10px;
+
+        HorizontalLayout {
+            spacing: 14px;
+
+            VerticalLayout {
+                horizontal-stretch: 1;
+                spacing: 3px;
+                alignment: center;
+                min-width: 0px;
+
+                HorizontalLayout {
+                    spacing: 8px;
+                    alignment: start;
+                    Text {
+                        text: root.item.title;
+                        color: Theme.text;
+                        font-family: Theme.font;
+                        font-size: 14px;
+                        font-weight: 600;
+                        overflow: elide;
+                        vertical-alignment: center;
+                    }
+                    if root.item.status-label != "": FluentTag {
+                        text: root.item.status-label;
+                        kind: root.item.status-kind == 1 ? 1
+                            : root.item.status-kind == 2 ? 2
+                            : root.item.status-kind == 3 ? 3 : 0;
+                        y: (parent.height - self.height) / 2;
+                    }
+                }
+                Text {
+                    text: root.item.subtitle;
+                    color: Theme.text-secondary;
+                    font-family: Theme.font;
+                    font-size: 12px;
+                    wrap: word-wrap;
+                }
+            }
+
+            HorizontalLayout {
+                horizontal-stretch: 0;
+                spacing: 12px;
+                alignment: end;
+
+                FluentToggle {
+                    show-text: true;
+                    checked: root.item.is-selected || root.item.is-applied;
+                    enabled: !root.item.disabled;
+                    y: (parent.height - self.height) / 2;
+                    toggled => { root.toggled(root.item.id); }
+                }
+
+                Rectangle {
+                    width: 28px;
+                    height: 28px;
+                    border-radius: 4px;
+                    background: eta.has-hover ? Theme.ctl-hover : transparent;
+                    animate background { duration: 110ms; }
+                    y: (parent.height - self.height) / 2;
+                    eta := TouchArea {
+                        mouse-cursor: pointer;
+                        clicked => { root.expand-toggled(root.item.id); }
+                    }
+                    IconDisplay {
+                        icon: root.item.expanded ? IconSet.ChevronUp : IconSet.ChevronDown;
+                        size: 15px;
+                        stroke: Theme.text-secondary;
+                        stroke-width: 1.8;
+                        x: 6.5px;
+                        y: 6.5px;
+                    }
+                }
+            }
+        }
+
+        if root.item.expanded && root.item.why != "": Rectangle {
+            border-radius: 5px;
+            background: Theme.card-subtle;
+            border-width: 1px;
+            border-color: Theme.divider;
+            HorizontalLayout {
+                padding-left: 12px;
+                padding-right: 12px;
+                padding-top: 9px;
+                padding-bottom: 9px;
+                Text {
+                    text: root.item.why;
+                    color: Theme.text-secondary;
+                    font-family: Theme.font;
+                    font-size: 12px;
+                    wrap: word-wrap;
+                    horizontal-stretch: 1;
+                }
+            }
+        }
+    }
+}
+
+export component WinhanceItemRow inherits Rectangle {
+    in property <ActionItemData> item;
+    in property <bool> show-divider: true;
+    callback toggled(string);
+    callback expand-toggled(string);
+
+    background: ta.has-hover ? Theme.card-subtle : transparent;
+    opacity: root.item.disabled ? 0.55 : 1.0;
+    animate background { duration: 110ms; easing: ease-out; }
+
+    ta := TouchArea {
+        enabled: !root.item.disabled;
+        mouse-cursor: !root.item.disabled ? pointer : default;
+        clicked => { root.toggled(root.item.id); }
+    }
+
+    VerticalLayout {
+        HorizontalLayout {
+            padding-left: 16px;
+            padding-right: 14px;
+            padding-top: 10px;
+            padding-bottom: 10px;
+            spacing: 12px;
+
+            FluentCheck {
+                checked: root.item.is-selected;
+                enabled: !root.item.disabled;
+                y: (parent.height - self.height) / 2;
+                toggled => { root.toggled(root.item.id); }
+            }
+
+            Rectangle {
+                width: 8px;
+                height: 8px;
+                border-radius: 4px;
+                y: (parent.height - self.height) / 2;
+                background: root.item.status-kind == 2 ? Theme.warn
+                    : root.item.status-kind == 3 ? Theme.accent
+                    : root.item.disabled ? Theme.text-tertiary
+                    : Theme.ok;
+            }
+
+            VerticalLayout {
+                horizontal-stretch: 1;
+                spacing: 1px;
+                alignment: center;
+                min-width: 0px;
+
+                HorizontalLayout {
+                    spacing: 8px;
+                    alignment: start;
+                    Text {
+                        text: root.item.title;
+                        color: Theme.text;
+                        font-family: Theme.font;
+                        font-size: 13px;
+                        font-weight: 600;
+                        overflow: elide;
+                        vertical-alignment: center;
+                    }
+                    if root.item.status-label != "": FluentTag {
+                        text: root.item.status-label;
+                        kind: root.item.status-kind == 1 ? 1
+                            : root.item.status-kind == 2 ? 2
+                            : root.item.status-kind == 3 ? 3 : 0;
+                        y: (parent.height - self.height) / 2;
+                    }
+                }
+                Text {
+                    text: root.item.subtitle;
+                    color: Theme.text-secondary;
+                    font-family: Theme.font;
+                    font-size: 12px;
+                    overflow: elide;
+                }
+                if root.item.size-ratio > 0.0: Rectangle {
+                    height: 2px;
+                    border-radius: 1px;
+                    background: Theme.track;
+                    clip: true;
+                    Rectangle {
+                        x: 0px; y: 0px; height: parent.height;
+                        width: parent.width * Math.clamp(root.item.size-ratio, 0.02, 1.0);
+                        background: root.item.is-selected ? Theme.accent : Theme.text-tertiary.with-alpha(0.55);
+                        animate background { duration: 130ms; }
+                    }
+                }
+            }
+
+            if root.item.size-label != "": Text {
+                text: root.item.size-label;
+                color: Theme.text-secondary;
+                font-family: Theme.font-mono;
+                font-size: 11px;
+                font-weight: 500;
+                vertical-alignment: center;
+            }
+
+            Rectangle {
+                width: 26px;
+                height: 26px;
+                border-radius: 4px;
+                background: ita.has-hover ? Theme.ctl-hover : transparent;
+                animate background { duration: 110ms; }
+                y: (parent.height - self.height) / 2;
+                ita := TouchArea {
+                    mouse-cursor: pointer;
+                    clicked => { root.expand-toggled(root.item.id); }
+                }
+                IconDisplay {
+                    icon: root.item.expanded ? IconSet.ChevronUp : IconSet.Info;
+                    size: 14px;
+                    stroke: root.item.expanded ? Theme.accent-text : Theme.text-tertiary;
+                    stroke-width: 1.8;
+                    x: 6px;
+                    y: 6px;
+                }
+            }
+        }
+
+        if root.item.expanded && root.item.why != "": Rectangle {
+            background: Theme.card-subtle;
+            HorizontalLayout {
+                padding-left: 58px;
+                padding-right: 16px;
+                padding-top: 8px;
+                padding-bottom: 10px;
+                Text {
+                    text: root.item.why;
+                    color: Theme.text-secondary;
+                    font-family: Theme.font;
+                    font-size: 12px;
+                    wrap: word-wrap;
+                }
+            }
+        }
+
+        if root.show-divider: Rectangle {
+            height: 1px;
+            background: Theme.divider;
+        }
+    }
+}
+
+// Calm Task Manager style chart with gentle breathing endpoint beacon
+export component FluentChart inherits Rectangle {
+    in property <string> legend-a: "Utilization";
+    in property <string> legend-b: "";
+    in property <string> line-a;
+    in property <string> area-a;
+    in property <string> line-b;
+    in property <string> area-b;
+    in property <float> dot-x: -1.0;
+    in property <float> dot-y: 0.5;
+    in property <string> y-max: "100%";
+    in property <string> y-mid: "50%";
+    in property <string> y-min: "0%";
+    in property <string> empty-text: "Waiting for telemetry samples...";
+    in property <length> plot-height: 180px;
+    in property <float> vb-width: 600.0;
+    in property <float> vb-height: 180.0;
+
+    height: root.plot-height + 24px;
+    background: transparent;
+
+    private property <float> pulse: 0.5 + 0.5 * Math.sin(animation-tick() / 16ms * 2.2deg);
+
+    VerticalLayout {
+        spacing: 6px;
+        HorizontalLayout {
+            spacing: 14px;
+            alignment: start;
+            if root.legend-a != "": HorizontalLayout {
+                spacing: 6px;
+                Rectangle { width: 10px; height: 2px; border-radius: 1px; background: Theme.accent; y: (parent.height - self.height) / 2; }
+                Text { text: root.legend-a; color: Theme.text-secondary; font-family: Theme.font; font-size: 12px; vertical-alignment: center; }
+            }
+            if root.legend-b != "": HorizontalLayout {
+                spacing: 6px;
+                Rectangle { width: 10px; height: 2px; border-radius: 1px; background: Theme.series-b; y: (parent.height - self.height) / 2; }
+                Text { text: root.legend-b; color: Theme.text-secondary; font-family: Theme.font; font-size: 12px; vertical-alignment: center; }
+            }
+        }
+
+        HorizontalLayout {
+            height: root.plot-height;
+            spacing: 8px;
+            VerticalLayout {
+                width: 48px;
+                alignment: space-between;
+                Text { text: root.y-max; color: Theme.text-tertiary; font-family: Theme.font-mono; font-size: 10px; horizontal-alignment: right; }
+                Text { text: root.y-mid; color: Theme.text-tertiary; font-family: Theme.font-mono; font-size: 10px; horizontal-alignment: right; }
+                Text { text: root.y-min; color: Theme.text-tertiary; font-family: Theme.font-mono; font-size: 10px; horizontal-alignment: right; }
+            }
+            Rectangle {
+                horizontal-stretch: 1;
+                border-radius: 6px;
+                background: Theme.card-subtle;
+                border-width: 1px;
+                border-color: Theme.border;
+                clip: true;
+
+                Rectangle { y: parent.height * 0.25; height: 1px; width: parent.width; background: Theme.divider; }
+                Rectangle { y: parent.height * 0.50; height: 1px; width: parent.width; background: Theme.divider; }
+                Rectangle { y: parent.height * 0.75; height: 1px; width: parent.width; background: Theme.divider; }
+                Rectangle { x: parent.width * 0.25; width: 1px; height: parent.height; background: Theme.divider; }
+                Rectangle { x: parent.width * 0.50; width: 1px; height: parent.height; background: Theme.divider; }
+                Rectangle { x: parent.width * 0.75; width: 1px; height: parent.height; background: Theme.divider; }
+
+                if root.area-b != "": Path {
+                    width: 100%; height: 100%;
+                    viewbox-width: root.vb-width; viewbox-height: root.vb-height;
+                    fit: fill;
+                    commands: root.area-b;
+                    fill: @linear-gradient(180deg, Theme.series-b.with-alpha(0.18) 0%, transparent 100%);
+                }
+                if root.line-b != "": Path {
+                    width: 100%; height: 100%;
+                    viewbox-width: root.vb-width; viewbox-height: root.vb-height;
+                    fit: fill;
+                    commands: root.line-b;
+                    stroke: Theme.series-b;
+                    stroke-width: 1.5px;
+                }
+                if root.area-a != "": Path {
+                    width: 100%; height: 100%;
+                    viewbox-width: root.vb-width; viewbox-height: root.vb-height;
+                    fit: fill;
+                    commands: root.area-a;
+                    fill: @linear-gradient(180deg, Theme.accent.with-alpha(0.24) 0%, Theme.accent.with-alpha(0.02) 100%);
+                }
+                if root.line-a != "": Path {
+                    width: 100%; height: 100%;
+                    viewbox-width: root.vb-width; viewbox-height: root.vb-height;
+                    fit: fill;
+                    commands: root.line-a;
+                    stroke: Theme.accent;
+                    stroke-width: 1.9px;
+                }
+                if root.dot-x >= 0.0 && root.line-a != "": Rectangle {
+                    private property <length> halo: 12px + 6px * root.pulse;
+                    x: Math.clamp(root.dot-x * parent.width - halo / 2, 0px, parent.width - halo);
+                    y: Math.clamp(root.dot-y * parent.height - halo / 2, 0px, parent.height - halo);
+                    width: halo; height: halo; border-radius: halo / 2;
+                    background: Theme.accent.with-alpha(0.32 - 0.16 * root.pulse);
+                }
+                if root.dot-x >= 0.0 && root.line-a != "": Rectangle {
+                    x: Math.clamp(root.dot-x * parent.width - 3.5px, 2px, parent.width - 9px);
+                    y: Math.clamp(root.dot-y * parent.height - 3.5px, 2px, parent.height - 9px);
+                    width: 7px; height: 7px; border-radius: 3.5px;
+                    background: Theme.accent;
+                    border-width: 1px; border-color: #ffffff;
+                }
+                if root.line-a == "": Text {
+                    text: root.empty-text;
+                    color: Theme.text-tertiary;
+                    font-family: Theme.font;
+                    font-size: 12px;
+                    horizontal-alignment: center;
+                    vertical-alignment: center;
+                }
+            }
+        }
+    }
+}
+
+// Ultra-quiet sparkline for Home hardware tiles (no dot/grid clutter)
+export component FluentSparkMini inherits Rectangle {
+    in property <string> line-path;
+    in property <string> area-path;
+    in property <color> stroke-color: Theme.accent;
+    height: 24px;
+    clip: true;
+
+    if root.area-path != "": Path {
+        width: 100%; height: 100%;
+        viewbox-width: 100; viewbox-height: 36;
+        fit: fill;
+        commands: root.area-path;
+        fill: @linear-gradient(180deg, root.stroke-color.with-alpha(0.22) 0%, transparent 100%);
+    }
+    if root.line-path != "": Path {
+        width: 100%; height: 100%;
+        viewbox-width: 100; viewbox-height: 36;
+        fit: fill;
+        commands: root.line-path;
+        stroke: root.stroke-color;
+        stroke-width: 1.4px;
+    }
+}
+
+// Smooth Windows 11 ProgressBar (gliding value fill + sinusoidal indeterminate sweep)
+export component FluentProgressBar inherits Rectangle {
+    in property <float> value: 0.0; // 0..1
+    in property <bool> indeterminate: false;
+    in property <color> bar-color: Theme.accent;
+
+    height: 4px;
+    border-radius: 2px;
+    background: Theme.track;
+    clip: true;
+
+    private property <float> t: Math.mod(animation-tick() / 16ms * 0.014, 1.0);
+    private property <float> sweep-x: (t * t * (3.0 - 2.0 * t)) * 1.38 - 0.38;
+
+    Rectangle {
+        x: root.indeterminate ? parent.width * root.sweep-x : 0px;
+        y: 0px;
+        height: parent.height;
+        width: root.indeterminate ? parent.width * 0.34 : parent.width * Math.clamp(root.value, 0.0, 1.0);
+        border-radius: 2px;
+        background: root.bar-color;
+        animate width { duration: 300ms; easing: cubic-bezier(0.16, 1.0, 0.3, 1.0); }
+        animate background { duration: 180ms; }
+    }
+}

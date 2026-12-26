@@ -1,9 +1,0 @@
-{
-  "name": "winpurge",
-  "version": "2.0.0",
-  "description": "WinPurge — Windows 11 Slop Remover, Disk Space Cleaner & Microsoft Edge Annihilator",
-  "main": "server.js",
-  "scripts": {
-    "start": "node server.js --open"
-  }
-}

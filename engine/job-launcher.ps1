@@ -1,4 +1,4 @@
-# WinPurge - Static Environment-Driven Job & Relaunch Launcher (engine/job-launcher.ps1)
+# WinPurge - Static Environment-Driven Job Launcher (engine/job-launcher.ps1)
 # Invoked strictly with: powershell.exe -NoProfile -ExecutionPolicy Bypass -File engine\job-launcher.ps1
 # Reads all inputs from WINPURGE_* environment variables; never uses Invoke-Expression.
 
@@ -25,16 +25,6 @@ function Test-RegularFile([string]$PathToCheck) {
     } catch {
         return $false
     }
-}
-
-function Resolve-PortNumber([string]$RawPort) {
-    $parsed = 0
-    if (-not [string]::IsNullOrWhiteSpace($RawPort) -and
-        [int]::TryParse($RawPort.Trim(), [ref]$parsed) -and
-        $parsed -ge 1 -and $parsed -le 65535) {
-        return $parsed
-    }
-    return 17420
 }
 
 function Test-IsUacCancelledException($Exception) {
@@ -179,52 +169,6 @@ switch ($kind) {
             & $targetFull @splatParams
             exit 0
         }
-    }
-
-    "relaunch-exe" {
-        $exePath = [string]$env:WINPURGE_RELAUNCH_EXE
-        if (-not (Test-RegularFile $exePath)) {
-            exit 2
-        }
-        $expectedExe = [System.IO.Path]::GetFullPath((Join-Path $repoRoot "WinPurge.exe"))
-        $exeFull     = [System.IO.Path]::GetFullPath($exePath)
-        if (-not [string]::Equals($exeFull, $expectedExe, [System.StringComparison]::OrdinalIgnoreCase)) {
-            exit 2
-        }
-        $portNum = Resolve-PortNumber $env:WINPURGE_PORT
-        $argLine = Quote-WinArg "--port=$portNum"
-        Start-Process -FilePath $exeFull -ArgumentList $argLine | Out-Null
-        exit 0
-    }
-
-    "relaunch-node" {
-        $nodeExe = [string]$env:WINPURGE_NODE_EXE
-        if ([string]::IsNullOrWhiteSpace($nodeExe)) {
-            $nodeExe = "node.exe"
-        } elseif (-not [string]::Equals($nodeExe, "node.exe", [System.StringComparison]::OrdinalIgnoreCase)) {
-            if (-not (Test-RegularFile $nodeExe)) {
-                exit 2
-            }
-            $nodeLeaf = [System.IO.Path]::GetFileName($nodeExe)
-            if (-not [string]::Equals($nodeLeaf, "node.exe", [System.StringComparison]::OrdinalIgnoreCase)) {
-                exit 2
-            }
-        }
-
-        $serverJs = [string]$env:WINPURGE_SERVER_JS
-        if (-not (Test-RegularFile $serverJs)) {
-            exit 2
-        }
-        $expectedServer = [System.IO.Path]::GetFullPath((Join-Path $repoRoot "server.js"))
-        $serverFull     = [System.IO.Path]::GetFullPath($serverJs)
-        if (-not [string]::Equals($serverFull, $expectedServer, [System.StringComparison]::OrdinalIgnoreCase)) {
-            exit 2
-        }
-
-        $portNum = Resolve-PortNumber $env:WINPURGE_PORT
-        $argLine = (Quote-WinArg $serverFull) + " " + (Quote-WinArg "--port=$portNum") + " --open"
-        Start-Process -FilePath $nodeExe -Verb RunAs -WindowStyle Hidden -ArgumentList $argLine | Out-Null
-        exit 0
     }
 
     default {

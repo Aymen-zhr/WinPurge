@@ -91,6 +91,7 @@ $sysInfo = @{
     diskTotal     = $osDiskTotal
     diskFree      = $osDiskFree
     diskUsed      = $osDiskUsed
+    osDriveLetter = $sysDriveLetter
 }
 
 # 2. Microsoft Edge & "Its Shit" Deep Inspection
@@ -120,12 +121,14 @@ $edgeServices = @(Get-Service -Name "edgeupdate", "edgeupdatem", "MicrosoftEdgeE
     }
 })
 
-$edgeTasks = @(Get-ScheduledTask -TaskName "*Edge*" -ErrorAction SilentlyContinue | ForEach-Object {
-    @{
-        name  = $_.TaskName
-        state = $_.State.ToString()
-    }
-})
+$edgeTasks = @(Get-ScheduledTask -ErrorAction SilentlyContinue |
+    Where-Object { $_.TaskName -like "MicrosoftEdge*" -or $_.TaskPath -like "\Microsoft\Edge*" } |
+    ForEach-Object {
+        @{
+            name  = $_.TaskName
+            state = $_.State.ToString()
+        }
+    })
 
 $edgeRunningProcs = @(Get-Process -Name "msedge*", "MicrosoftEdge*" -ErrorAction SilentlyContinue).Count
 
@@ -270,9 +273,9 @@ $spaceCategories = @(
         category    = "Windows Slop Caches"
         path        = "$env:SystemRoot\Logs"
         size        = (Get-SafeDirSize "$env:SystemRoot\Logs") + (Get-SafeDirSize "$env:SystemRoot\Panther")
-        recommended = $true
+        recommended = $false
         requiresAdmin = $true
-        description = "Component-Based Servicing (CBS), Windows servicing logs, and OS upgrade Panther logs."
+        description = "Component-Based Servicing (CBS), Windows servicing logs, and OS upgrade Panther logs. Optional: keep if troubleshooting Windows Update or setup errors."
     },
     @{
         id          = "space-dumps"
@@ -582,7 +585,18 @@ if ($runProps) {
 }
 $hasTrayBloatStartup = ($hw.detectedTrayBloat.Count -gt 0)
 
-$powerPlanPerf = ($powerPlanName -like "*Ultimate*" -or $powerPlanName -like "*High*")
+$activePlanGuid = ""
+if ($powerRaw -match '([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12})') {
+    $activePlanGuid = $Matches[1]
+}
+$activePlanFriendly = ""
+if ($activePlanGuid) {
+    $activePlanFriendly = [string](Get-ItemProperty -LiteralPath "HKLM:\SYSTEM\CurrentControlSet\Control\Power\User\PowerSchemes\$activePlanGuid" -Name "FriendlyName" -ErrorAction SilentlyContinue).FriendlyName
+}
+$powerPlanPerf = ($powerPlanName -like "*Ultimate*" -or $powerPlanName -like "*High*") -or
+                 ($activePlanGuid -ieq "e9a42b02-d5df-448d-aa00-03f14749eb61") -or
+                 ($activePlanGuid -ieq "8c5e7fda-e8bf-4a96-9a85-a6e23a8c635c") -or
+                 ($activePlanFriendly -match 'powrprof\.dll,-19|Ultimate Performance|powrprof\.dll,-12|High performance')
 $mmProfile = Get-ItemProperty -Path "HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion\Multimedia\SystemProfile" -ErrorAction SilentlyContinue
 $throttleOff = ($mmProfile.SystemResponsiveness -le 10) -and ($mmProfile.NetworkThrottlingIndex -eq -1 -or $mmProfile.NetworkThrottlingIndex -eq 4294967295)
 $win32PrioVal = (Get-ItemProperty -Path "HKLM:\SYSTEM\CurrentControlSet\Control\PriorityControl" -Name "Win32PrioritySeparation" -ErrorAction SilentlyContinue).Win32PrioritySeparation
@@ -595,17 +609,52 @@ $fsProps = Get-ItemProperty -Path "HKLM:\SYSTEM\CurrentControlSet\Control\FileSy
 $ntfsOptOn = ($fsProps.NtfsDisableLastAccessUpdate -in @(1, 3, 2147483649, 2147483651, -2147483647, -2147483645)) -and ($fsProps.NtfsDisable8dot3NameCreation -eq 1)
 
 $nagleOff = $false
-$tcpInterfaces = @(Get-ChildItem "HKLM:\SYSTEM\CurrentControlSet\Services\Tcpip\Parameters\Interfaces" -ErrorAction SilentlyContinue)
-foreach ($ifc in $tcpInterfaces) {
-    $ipProps = Get-ItemProperty $ifc.PSPath -ErrorAction SilentlyContinue
-    if ($ipProps -and ($ipProps.DhcpIPAddress -or $ipProps.IPAddress)) {
-        if ($ipProps.TcpAckFrequency -eq 1 -and $ipProps.TCPNoDelay -eq 1) {
-            $nagleOff = $true
-        } else {
-            $nagleOff = $false
-            break
+$ethProbeSucceeded = $false
+$ethGuids = New-Object 'System.Collections.Generic.HashSet[string]' ([System.StringComparer]::OrdinalIgnoreCase)
+$excludeNicRx = 'Wi-Fi|Wireless|WLAN|802\.11|Bluetooth|Virtual|VPN|Hyper-V|VMware|VirtualBox|Loopback|TAP|TUN|WireGuard|RNDIS|PPP|WAN Miniport'
+try {
+    $physAdapters = @(Get-NetAdapter -Physical -ErrorAction Stop | Where-Object {
+        $_.Status -eq 'Up' -and
+        (-not $_.Virtual) -and
+        ($_.MediaType -eq '802.3' -or $_.PhysicalMediaType -eq '802.3') -and
+        ($_.InterfaceDescription -notmatch $excludeNicRx) -and
+        ($_.Name -notmatch $excludeNicRx)
+    })
+    $ethProbeSucceeded = $true
+    foreach ($pa in $physAdapters) {
+        if ($pa.InterfaceGuid) { $null = $ethGuids.Add(([string]$pa.InterfaceGuid).Trim()) }
+    }
+} catch {
+    try {
+        $cimNics = @(Get-CimInstance Win32_NetworkAdapter -Filter "PhysicalAdapter = TRUE AND NetConnectionStatus = 2" -ErrorAction Stop)
+        $ethProbeSucceeded = $true
+        foreach ($cn in $cimNics) {
+            if ($cn.GUID -and ($cn.AdapterTypeID -eq 0 -or $cn.AdapterType -match 'Ethernet') -and ($cn.Name -notmatch $excludeNicRx)) {
+                $null = $ethGuids.Add(([string]$cn.GUID).Trim())
+            }
+        }
+    } catch {}
+}
+if ($ethProbeSucceeded -and $ethGuids.Count -eq 0) {
+    $nagleOff = $false
+} else {
+    $tcpInterfaces = @(Get-ChildItem "HKLM:\SYSTEM\CurrentControlSet\Services\Tcpip\Parameters\Interfaces" -ErrorAction SilentlyContinue)
+    $matchedEth = 0
+    foreach ($ifc in $tcpInterfaces) {
+        if ($ethGuids.Count -gt 0 -and -not $ethGuids.Contains($ifc.PSChildName)) { continue }
+        if (-not $ethProbeSucceeded) { continue }
+        $ipProps = Get-ItemProperty $ifc.PSPath -ErrorAction SilentlyContinue
+        if ($ipProps -and ($ipProps.DhcpIPAddress -or $ipProps.IPAddress)) {
+            $matchedEth++
+            if ($ipProps.TcpAckFrequency -eq 1 -and $ipProps.TCPNoDelay -eq 1) {
+                $nagleOff = $true
+            } else {
+                $nagleOff = $false
+                break
+            }
         }
     }
+    if ($matchedEth -eq 0) { $nagleOff = $false }
 }
 
 $mouseProps = Get-ItemProperty -Path "HKCU:\Control Panel\Mouse" -ErrorAction SilentlyContinue
@@ -807,7 +856,7 @@ $adIdOff = ((Get-ItemProperty -Path "HKCU:\Software\Microsoft\Windows\CurrentVer
 $bgAppsOff = ((Get-ItemProperty -Path "HKCU:\Software\Microsoft\Windows\CurrentVersion\BackgroundAccessApplications" -Name "GlobalUserDisabled" -ErrorAction SilentlyContinue).GlobalUserDisabled -eq 1)
 $classicMenuOn = [bool](Test-Path "HKCU:\Software\Classes\CLSID\{86ca1aa0-34aa-4e8b-a509-50c905bae2a2}\InprocServer32" -ErrorAction SilentlyContinue)
 $showExtOn = ((Get-ItemProperty -Path "HKCU:\Software\Microsoft\Windows\CurrentVersion\Explorer\Advanced" -Name "HideFileExt" -ErrorAction SilentlyContinue).HideFileExt -eq 0)
-$hiberOff = -not (Test-Path "C:\hiberfil.sys" -ErrorAction SilentlyContinue)
+$hiberOff = -not (Test-Path "$sysDriveLetter\hiberfil.sys" -ErrorAction SilentlyContinue)
 $gameDvrOff = ((Get-ItemProperty -Path "HKCU:\System\GameConfigStore" -Name "GameDVR_Enabled" -ErrorAction SilentlyContinue).GameDVR_Enabled -eq 0)
 
 $tweaks = @(
@@ -926,8 +975,12 @@ $recEdgeInstalled = @($edgeComponents | Where-Object { $_.recommended -and $_.in
 $edgeScore        = if ($recEdgeInstalled -eq 0) { 15.0 } else { [Math]::Max(0.0, 15.0 - ($recEdgeInstalled * 3.0)) }
 
 $totalCacheBytes = [int64]0
-foreach ($sc in $spaceCategories) { $totalCacheBytes += [int64]$sc.size }
-$cacheGB    = $totalCacheBytes / 1GB
+$recCacheBytes = [int64]0
+foreach ($sc in $spaceCategories) {
+    $totalCacheBytes += [int64]$sc.size
+    if ($sc.recommended) { $recCacheBytes += [int64]$sc.size }
+}
+$cacheGB    = $recCacheBytes / 1GB
 $cacheScore = if ($cacheGB -le 0.25) { 10.0 } elseif ($cacheGB -ge 4.0) { 0.0 } else { [Math]::Max(0.0, 10.0 * (1.0 - ($cacheGB / 4.0))) }
 
 $sysInfo["healthScore"] = [int][Math]::Min(100, [Math]::Max(0, [Math]::Round($perfScore + $tweakScore + $edgeScore + $cacheScore, 0)))
@@ -1191,6 +1244,7 @@ $healthPayload = @{
         nonPagedPoolMB = $nonPagedPoolMB
     }
     storage = @{
+        osDriveLetter     = $sysDriveLetter
         model             = $diskModel
         healthStatus      = $diskHealthStatus
         operationalStatus = $diskOpStatus

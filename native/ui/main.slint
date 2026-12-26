@@ -1,0 +1,599 @@
+import { IconDisplay, IconSet } from "@lucide";
+import {
+    Theme,
+    ActionRowPair,
+    CoreMetricData,
+    DriveItemData,
+    LogEventData,
+    ProcessItemData,
+    QuickFindData,
+    ReviewItemData,
+    SubsystemData,
+} from "theme.slint";
+import {
+    FluentButton,
+    FluentProgressBar,
+    FluentSearchBox,
+    WinNavItem,
+} from "components.slint";
+import { HealthView, HomeView, ModuleView, SettingsView } from "views.slint";
+import { ConfirmRevertModal, LogModal, QuickFindModal, ReviewModal } from "dialogs.slint";
+
+export component MainWindow inherits Window {
+    title: "WinPurge";
+    preferred-width: 1220px;
+    preferred-height: 800px;
+    min-width: 960px;
+    min-height: 640px;
+    background: Theme.bg;
+
+    in-out property <bool> is-light <=> Theme.is-light;
+    in-out property <int> active-tab: 0;
+    private property <bool> page-shown: true;
+    changed active-tab => {
+        root.page-shown = false;
+    }
+    Timer {
+        interval: 16ms;
+        running: !root.page-shown;
+        triggered => { root.page-shown = true; }
+    }
+    in property <string> page-title: "Home";
+    in property <string> page-subtitle: "System overview & quick optimization";
+    in property <bool> scanning: false;
+    in property <string> scan-elapsed-text: "";
+    in property <string> scan-error: "";
+    in property <bool> has-scan: false;
+    in property <bool> is-elevated: false;
+    in property <string> app-version: "2.1.0";
+    in property <string> last-scan-label: "";
+
+    in property <int> badge-perf: 0;
+    in property <int> badge-privacy: 0;
+    in property <int> badge-apps: 0;
+    in property <int> badge-edge: 0;
+    in property <int> badge-storage: 0;
+
+    in property <string> rig-cpu: "Detecting processor...";
+    in property <string> rig-gpu: "Detecting graphics...";
+    in property <string> rig-ram: "--";
+    in property <string> rig-disk: "--";
+    in property <string> rig-os: "Windows";
+    in property <string> rig-uptime: "";
+
+    in property <int> total-selected: 0;
+    in property <string> staged-disk-text: "0 MB";
+    in property <string> staged-ram-text: "0 MB";
+    in property <string> staged-score-text: "";
+    in property <bool> job-running: false;
+    in property <string> job-title: "Activity log";
+    in property <float> job-progress: 0;
+    in property <string> job-freed-text: "";
+    in property <string> job-elapsed-text: "00:00";
+    in property <string> job-current-step: "";
+    in property <int> job-ok-count: 0;
+    in property <int> job-warn-count: 0;
+    in property <int> job-err-count: 0;
+    in property <bool> log-copied: false;
+
+    in property <bool> flushing-ram: false;
+    in property <string> flush-note: "";
+    in property <string> score-text: "--";
+    in property <float> score-num: 0.0;
+    in property <float> score-projected-num: 0.0;
+    in property <string> score-delta-text: "";
+    in property <int> score-tone: 0;
+    in property <string> verdict-lead: "Checking ";
+    in property <string> verdict-accent: "your PC...";
+    in property <string> verdict-sub: "Live hardware telemetry appears as Windows finishes scanning.";
+    in property <string> hero-meta-line: "";
+    in property <string> storage-reclaim-total: "";
+    in property <int> active-goal: -1;
+
+    in property <string> cpu-val: "--";
+    in property <string> cpu-detail: "--";
+    in property <float> cpu-pct: 0.0;
+    in property <string> cpu-spark-line;
+    in property <string> cpu-spark-area;
+    in property <float> cpu-dot-x: -1.0;
+    in property <float> cpu-dot-y: 0.5;
+
+    in property <string> ram-val: "--";
+    in property <string> ram-detail: "--";
+    in property <float> ram-pct: 0.0;
+    in property <string> ram-spark-line;
+    in property <string> ram-spark-area;
+    in property <float> ram-dot-x: -1.0;
+    in property <float> ram-dot-y: 0.5;
+
+    in property <string> disk-val: "--";
+    in property <string> disk-detail: "--";
+    in property <float> disk-pct: 0.0;
+    in property <string> disk-spark-line;
+    in property <string> disk-spark-area;
+    in property <float> disk-dot-x: -1.0;
+    in property <float> disk-dot-y: 0.5;
+
+    in property <string> gpu-val: "--";
+    in property <string> gpu-detail: "--";
+    in property <float> gpu-pct: 0.0;
+    in property <string> gpu-spark-line;
+    in property <string> gpu-spark-area;
+    in property <float> gpu-dot-x: -1.0;
+    in property <float> gpu-dot-y: 0.5;
+
+    in property <int> inspector-metric: 0;
+    in property <string> inspector-val: "--";
+    in property <string> inspector-avg: "--";
+    in property <string> inspector-peak: "--";
+    in property <string> inspector-line;
+    in property <string> inspector-area;
+    in property <float> inspector-dot-x: -1.0;
+    in property <float> inspector-dot-y: 0.5;
+    in property <string> inspector-y-max: "100%";
+    in property <string> inspector-y-mid: "50%";
+    in property <string> inspector-y-min: "0%";
+
+    in property <[SubsystemData]> subsystems;
+    in property <int> active-device: 0;
+    in property <string> tab-cpu-val: "--";
+    in property <string> tab-ram-val: "--";
+    in property <string> tab-disk-val: "--";
+    in property <string> tab-net-val: "--";
+    in property <string> tab-gpu-val: "--";
+    in property <string> tab-bat-val: "AC";
+    in property <string> chart-title: "CPU utilization";
+    in property <string> chart-subtitle: "";
+    in property <string> chart-primary-val: "--";
+    in property <string> chart-legend-a: "Utilization";
+    in property <string> chart-legend-b: "";
+    in property <string> chart-line-a;
+    in property <string> chart-area-a;
+    in property <string> chart-line-b;
+    in property <string> chart-area-b;
+    in property <float> chart-dot-x: -1.0;
+    in property <float> chart-dot-y: 0.5;
+    in property <string> chart-avg-text: "";
+    in property <string> chart-peak-text: "";
+    in property <string> chart-y-max: "100%";
+    in property <string> chart-y-mid: "50%";
+    in property <string> chart-y-min: "0%";
+    in property <string> chart-empty: "Waiting for telemetry samples...";
+    in property <string> detail-1-label;
+    in property <string> detail-1-val;
+    in property <string> detail-2-label;
+    in property <string> detail-2-val;
+    in property <string> detail-3-label;
+    in property <string> detail-3-val;
+    in property <string> detail-4-label;
+    in property <string> detail-4-val;
+    in property <string> detail-note;
+    in property <[CoreMetricData]> cpu-cores;
+    in property <float> mem-used-ratio: 0;
+    in property <float> vram-used-ratio: -1;
+    in property <float> bat-pct: 0;
+    in property <bool> has-battery: false;
+    in property <[DriveItemData]> drives;
+    in property <[ProcessItemData]> processes;
+
+    in property <string> active-preset: "off";
+    in property <string> module-summary: "";
+    in property <float> storage-selected-ratio: 0.0;
+    in property <string> storage-bar-label: "";
+    in property <bool> installed-only: true;
+    in property <bool> pending-only: false;
+    in-out property <string> module-search: "";
+    in property <[ActionRowPair]> module-row-pairs;
+
+    in property <bool> opt-restore-point: true;
+    in property <bool> opt-dry-run: false;
+    in property <bool> opt-show-terminal: false;
+    in property <string> settings-note: "";
+
+    in-out property <bool> show-quick-find: false;
+    in-out property <string> qf-query: "";
+    in property <[QuickFindData]> qf-results;
+    in-out property <bool> show-review: false;
+    in property <[ReviewItemData]> review-items;
+    in-out property <bool> show-log: false;
+    in property <[LogEventData]> log-events;
+    in-out property <bool> show-confirm-revert: false;
+
+    callback tab-changed(int);
+    callback rescan-clicked;
+    callback theme-toggled(bool);
+    callback flush-ram-clicked;
+    callback goal-clicked(int);
+    callback device-selected(int);
+    callback inspector-metric-changed(int);
+    callback preset-clicked(string);
+    callback module-search-edited(string);
+    callback installed-only-toggled(bool);
+    callback pending-only-toggled(bool);
+    callback select-all-clicked;
+    callback select-recommended-clicked;
+    callback clear-group-clicked;
+    callback clear-all-clicked;
+    callback item-toggled(string);
+    callback item-expand-toggled(string);
+    callback restore-point-toggled(bool);
+    callback dry-run-toggled(bool);
+    callback show-terminal-toggled(bool);
+    callback export-preset;
+    callback import-preset;
+    callback elevate-clicked;
+    callback open-quick-find;
+    callback qf-query-edited(string);
+    callback qf-result-clicked(int);
+    callback open-review;
+    callback apply-changes;
+    callback open-log;
+    callback copy-log-clicked;
+    callback revert-confirmed(bool);
+
+    FocusScope {
+        key-pressed(event) => {
+            if event.modifiers.control && (event.text == "k" || event.text == "K") {
+                root.open-quick-find();
+                return accept;
+            }
+            if event.modifiers.control {
+                if event.text == "1" { root.tab-changed(0); return accept; }
+                if event.text == "2" { root.tab-changed(1); return accept; }
+                if event.text == "3" { root.tab-changed(2); return accept; }
+                if event.text == "4" { root.tab-changed(3); return accept; }
+                if event.text == "5" { root.tab-changed(4); return accept; }
+                if event.text == "6" { root.tab-changed(5); return accept; }
+                if event.text == "7" { root.tab-changed(6); return accept; }
+                if event.text == "8" { root.tab-changed(7); return accept; }
+            }
+            if event.text == Key.Escape {
+                if root.show-quick-find { root.show-quick-find = false; return accept; }
+                if root.show-review { root.show-review = false; return accept; }
+                if root.show-confirm-revert { root.show-confirm-revert = false; return accept; }
+                if root.show-log { root.show-log = false; return accept; }
+            }
+            reject
+        }
+
+        HorizontalLayout {
+            // Authentic Windows 11 Settings NavigationView Left Pane (clean, quiet, zero bloat)
+            Rectangle {
+                width: 220px;
+                horizontal-stretch: 0;
+                background: Theme.nav-bg;
+
+                VerticalLayout {
+                    padding-left: 10px;
+                    padding-right: 10px;
+                    padding-top: 16px;
+                    padding-bottom: 14px;
+                    spacing: 14px;
+
+                    // Simple app identity row
+                    HorizontalLayout {
+                        padding-left: 10px;
+                        padding-right: 8px;
+                        spacing: 10px;
+                        Rectangle {
+                            width: 26px;
+                            height: 26px;
+                            border-radius: 6px;
+                            background: Theme.accent;
+                            y: (parent.height - self.height) / 2;
+                            IconDisplay {
+                                icon: IconSet.ShieldCheck;
+                                size: 15px;
+                                stroke: #ffffff;
+                                stroke-width: 2.0;
+                                x: 5.5px;
+                                y: 5.5px;
+                            }
+                        }
+                        Text {
+                            text: "WinPurge";
+                            color: Theme.text;
+                            font-family: Theme.font;
+                            font-size: 15px;
+                            font-weight: 600;
+                            vertical-alignment: center;
+                            horizontal-stretch: 1;
+                        }
+                        Text {
+                            text: root.app-version;
+                            color: Theme.text-tertiary;
+                            font-family: Theme.font;
+                            font-size: 11px;
+                            vertical-alignment: center;
+                        }
+                    }
+
+                    // Win11 Sidebar Search box (opens Ctrl+K Quick Find)
+                    FluentSearchBox {
+                        read-only: true;
+                        placeholder: "Find a setting";
+                        shortcut-hint: "Ctrl K";
+                        clicked => { root.open-quick-find(); }
+                    }
+
+                    // Clean flat navigation list with sliding WinUI 3 active indicator pill
+                    Rectangle {
+                        vertical-stretch: 1;
+
+                        VerticalLayout {
+                            width: parent.width;
+                            spacing: 2px;
+                            alignment: start;
+
+                            WinNavItem { label: "Home"; icon: IconSet.Gauge; active: root.active-tab == 0; clicked => { root.tab-changed(0); } }
+                            WinNavItem { label: "Live Sensors"; icon: IconSet.Activity; active: root.active-tab == 1; live-dot: true; clicked => { root.tab-changed(1); } }
+
+                            Rectangle { height: 6px; }
+                            Rectangle { height: 1px; background: Theme.divider; }
+                            Rectangle { height: 6px; }
+
+                            WinNavItem { label: "Performance"; icon: IconSet.Zap; active: root.active-tab == 2; badge-count: root.badge-perf; clicked => { root.tab-changed(2); } }
+                            WinNavItem { label: "Privacy & AI"; icon: IconSet.ShieldCheck; active: root.active-tab == 3; badge-count: root.badge-privacy; clicked => { root.tab-changed(3); } }
+                            WinNavItem { label: "Apps"; icon: IconSet.Layers; active: root.active-tab == 4; badge-count: root.badge-apps; clicked => { root.tab-changed(4); } }
+                            WinNavItem { label: "Edge & WebView2"; icon: IconSet.Monitor; active: root.active-tab == 5; badge-count: root.badge-edge; clicked => { root.tab-changed(5); } }
+                            WinNavItem { label: "Storage"; icon: IconSet.Trash2; active: root.active-tab == 6; badge-count: root.badge-storage; clicked => { root.tab-changed(6); } }
+                        }
+
+                        // Shared animated 3px crimson indicator pill (exact center match inside spacing:2px layout)
+                        if root.active-tab <= 6: Rectangle {
+                            x: 0px;
+                            y: root.active-tab == 0 ? 10px
+                                : root.active-tab == 1 ? 48px
+                                : root.active-tab == 2 ? 105px
+                                : root.active-tab == 3 ? 143px
+                                : root.active-tab == 4 ? 181px
+                                : root.active-tab == 5 ? 219px
+                                : 257px;
+                            width: 3px;
+                            height: 16px;
+                            border-radius: 2px;
+                            background: Theme.accent;
+                            animate y { duration: 190ms; easing: cubic-bezier(0.16, 1.0, 0.3, 1.0); }
+                        }
+                    }
+
+                    Rectangle { height: 1px; background: Theme.divider; }
+
+                    // Bottom pinned items (clean Win11 Settings pattern)
+                    VerticalLayout {
+                        spacing: 2px;
+                        WinNavItem { label: "Activity log"; icon: IconSet.Terminal; active: root.show-log; show-own-pill: true; clicked => { root.open-log(); } }
+                        WinNavItem { label: "Settings"; icon: IconSet.Settings; active: root.active-tab == 7; show-own-pill: true; clicked => { root.tab-changed(7); } }
+                    }
+                }
+            }
+
+            // Hairline separator between NavigationView pane and content
+            Rectangle {
+                width: 1px;
+                background: Theme.divider;
+            }
+
+            // Main content area
+            VerticalLayout {
+                horizontal-stretch: 1;
+
+                Rectangle {
+                    vertical-stretch: 1;
+                    background: Theme.bg;
+                    clip: true;
+
+                    Rectangle {
+                        x: 0px;
+                        y: root.page-shown ? 0px : 12px;
+                        width: parent.width;
+                        height: parent.height;
+                        opacity: root.page-shown ? 1.0 : 0.0;
+                        animate y { duration: 220ms; easing: cubic-bezier(0.16, 1.0, 0.3, 1.0); }
+                        animate opacity { duration: 170ms; easing: ease-out; }
+
+                        if root.active-tab == 0: HomeView {
+                        width: parent.width; height: parent.height;
+                        scanning: root.scanning; scan-elapsed-text: root.scan-elapsed-text;
+                        scan-error: root.scan-error; has-scan: root.has-scan;
+                        flushing-ram: root.flushing-ram; flush-note: root.flush-note;
+                        score-text: root.score-text; score-num: root.score-num;
+                        score-projected-num: root.score-projected-num;
+                        score-delta-text: root.score-delta-text; score-tone: root.score-tone;
+                        verdict-lead: root.verdict-lead; verdict-accent: root.verdict-accent;
+                        verdict-sub: root.verdict-sub; hero-meta-line: root.hero-meta-line;
+                        hw-os: root.rig-os; hw-cpu: root.rig-cpu; hw-gpu: root.rig-gpu;
+                        hw-ram: root.rig-ram; hw-disk: root.rig-disk; hw-uptime: root.rig-uptime;
+                        active-goal: root.active-goal; selected-count: root.total-selected;
+                        disk-reclaim-text: root.staged-disk-text; ram-est-text: root.staged-ram-text;
+                        storage-reclaim-total: root.storage-reclaim-total;
+                        cpu-val: root.cpu-val; cpu-detail: root.cpu-detail; cpu-pct: root.cpu-pct;
+                        cpu-spark-line: root.cpu-spark-line; cpu-spark-area: root.cpu-spark-area;
+                        ram-val: root.ram-val; ram-detail: root.ram-detail; ram-pct: root.ram-pct;
+                        ram-spark-line: root.ram-spark-line; ram-spark-area: root.ram-spark-area;
+                        disk-val: root.disk-val; disk-detail: root.disk-detail; disk-pct: root.disk-pct;
+                        disk-spark-line: root.disk-spark-line; disk-spark-area: root.disk-spark-area;
+                        gpu-val: root.gpu-val; gpu-detail: root.gpu-detail; gpu-pct: root.gpu-pct;
+                        gpu-spark-line: root.gpu-spark-line; gpu-spark-area: root.gpu-spark-area;
+                        rescan-clicked => { root.rescan-clicked(); }
+                        flush-ram-clicked => { root.flush-ram-clicked(); }
+                        goal-clicked(g) => { root.goal-clicked(g); }
+                        open-health(d) => { root.device-selected(d); root.tab-changed(1); }
+                        open-review => { root.open-review(); }
+                        open-tab(t) => { root.tab-changed(t); }
+                    }
+
+                    if root.active-tab == 1: HealthView {
+                        width: parent.width; height: parent.height;
+                        subsystems: root.subsystems; active-device: root.active-device;
+                        tab-cpu-val: root.tab-cpu-val; tab-ram-val: root.tab-ram-val; tab-disk-val: root.tab-disk-val;
+                        tab-net-val: root.tab-net-val; tab-gpu-val: root.tab-gpu-val; tab-bat-val: root.tab-bat-val;
+                        chart-title: root.chart-title; chart-subtitle: root.chart-subtitle; chart-primary-val: root.chart-primary-val;
+                        chart-legend-a: root.chart-legend-a; chart-legend-b: root.chart-legend-b;
+                        chart-line-a: root.chart-line-a; chart-area-a: root.chart-area-a;
+                        chart-line-b: root.chart-line-b; chart-area-b: root.chart-area-b;
+                        chart-dot-x: root.chart-dot-x; chart-dot-y: root.chart-dot-y;
+                        chart-avg-text: root.chart-avg-text; chart-peak-text: root.chart-peak-text;
+                        chart-y-max: root.chart-y-max; chart-y-mid: root.chart-y-mid; chart-y-min: root.chart-y-min;
+                        chart-empty: root.chart-empty;
+                        detail-1-label: root.detail-1-label; detail-1-val: root.detail-1-val;
+                        detail-2-label: root.detail-2-label; detail-2-val: root.detail-2-val;
+                        detail-3-label: root.detail-3-label; detail-3-val: root.detail-3-val;
+                        detail-4-label: root.detail-4-label; detail-4-val: root.detail-4-val;
+                        detail-note: root.detail-note;
+                        cpu-cores: root.cpu-cores; mem-used-ratio: root.mem-used-ratio;
+                        vram-used-ratio: root.vram-used-ratio; bat-pct: root.bat-pct;
+                        has-battery: root.has-battery; flushing-ram: root.flushing-ram;
+                        drives: root.drives; processes: root.processes;
+                        device-selected(d) => { root.device-selected(d); }
+                        flush-ram-clicked => { root.flush-ram-clicked(); }
+                    }
+
+                    if root.active-tab >= 2 && root.active-tab <= 6: ModuleView {
+                        width: parent.width; height: parent.height;
+                        module-title: root.page-title; module-subtitle: root.page-subtitle;
+                        module-kind: root.active-tab - 2; active-preset: root.active-preset;
+                        summary-text: root.module-summary;
+                        storage-selected-ratio: root.storage-selected-ratio;
+                        storage-bar-label: root.storage-bar-label;
+                        installed-only: root.installed-only; pending-only: root.pending-only;
+                        search-query <=> root.module-search;
+                        row-pairs: root.module-row-pairs; scanning: root.scanning;
+                        preset-clicked(t) => { root.preset-clicked(t); }
+                        search-edited(q) => { root.module-search-edited(q); }
+                        installed-only-toggled(v) => { root.installed-only-toggled(v); }
+                        pending-only-toggled(v) => { root.pending-only-toggled(v); }
+                        select-all-clicked => { root.select-all-clicked(); }
+                        select-recommended-clicked => { root.select-recommended-clicked(); }
+                        clear-group-clicked => { root.clear-group-clicked(); }
+                        item-toggled(id) => { root.item-toggled(id); }
+                        item-expand-toggled(id) => { root.item-expand-toggled(id); }
+                    }
+
+                    if root.active-tab == 7: SettingsView {
+                        width: parent.width; height: parent.height;
+                        is-light: root.is-light; opt-restore-point: root.opt-restore-point;
+                        opt-dry-run: root.opt-dry-run; opt-show-terminal: root.opt-show-terminal;
+                        is-elevated: root.is-elevated; status-note: root.settings-note; app-version: root.app-version;
+                        theme-set(l) => { root.theme-toggled(l); }
+                        restore-point-toggled(v) => { root.restore-point-toggled(v); }
+                        dry-run-toggled(v) => { root.dry-run-toggled(v); }
+                        show-terminal-toggled(v) => { root.show-terminal-toggled(v); }
+                        export-preset => { root.export-preset(); }
+                        import-preset => { root.import-preset(); }
+                        open-revert-modal => { root.show-confirm-revert = true; }
+                        open-log-modal => { root.open-log(); }
+                        elevate-clicked => { root.elevate-clicked(); }
+                    }
+                    }
+                }
+
+                // Smooth slide-up bottom action bar (appears only when items are staged or running)
+                dock := Rectangle {
+                    private property <bool> dock-open: root.total-selected > 0 || root.job-running;
+                    height: dock.dock-open ? 58px : 0px;
+                    opacity: dock.dock-open ? 1.0 : 0.0;
+                    vertical-stretch: 0;
+                    background: Theme.nav-bg;
+                    clip: true;
+                    animate height { duration: 200ms; easing: cubic-bezier(0.16, 1.0, 0.3, 1.0); }
+                    animate opacity { duration: 150ms; easing: ease-out; }
+                    Rectangle { y: 0px; height: 1px; width: parent.width; background: Theme.divider; }
+
+                    HorizontalLayout {
+                        y: dock.dock-open ? 0px : 12px;
+                        width: parent.width;
+                        height: 58px;
+                        padding-left: 36px;
+                        padding-right: 36px;
+                        spacing: 12px;
+                        alignment: space-between;
+                        animate y { duration: 200ms; easing: cubic-bezier(0.16, 1.0, 0.3, 1.0); }
+
+                        if root.job-running: HorizontalLayout {
+                            spacing: 14px;
+                            horizontal-stretch: 1;
+                            Text { text: root.job-title; color: Theme.text; font-family: Theme.font; font-size: 13px; font-weight: 600; vertical-alignment: center; }
+                            FluentProgressBar {
+                                value: root.job-progress;
+                                indeterminate: root.job-progress < 0.05;
+                                horizontal-stretch: 1;
+                                y: (parent.height - self.height) / 2;
+                            }
+                            FluentButton { label: "View log"; y: (parent.height - self.height) / 2; clicked => { root.open-log(); } }
+                        }
+
+                        if !root.job-running: HorizontalLayout {
+                            spacing: 10px;
+                            Text {
+                                text: root.total-selected + (root.total-selected == 1 ? " item selected" : " items selected");
+                                color: Theme.text;
+                                font-family: Theme.font;
+                                font-size: 13px;
+                                font-weight: 600;
+                                vertical-alignment: center;
+                            }
+                            Text {
+                                text: "·  " + root.staged-disk-text + " disk  ·  " + root.staged-ram-text + " RAM";
+                                color: Theme.text-secondary;
+                                font-family: Theme.font;
+                                font-size: 13px;
+                                vertical-alignment: center;
+                            }
+                            if root.staged-score-text != "": Text {
+                                text: "·  " + root.staged-score-text;
+                                color: Theme.ok;
+                                font-family: Theme.font;
+                                font-size: 13px;
+                                font-weight: 600;
+                                vertical-alignment: center;
+                            }
+                        }
+
+                        if !root.job-running: HorizontalLayout {
+                            spacing: 8px;
+                            FluentButton { label: "Clear"; y: (parent.height - self.height) / 2; clicked => { root.clear-all-clicked(); } }
+                            FluentButton { label: "Review"; y: (parent.height - self.height) / 2; clicked => { root.open-review(); } }
+                            FluentButton { label: root.opt-dry-run ? "Run preview" : "Apply changes"; primary: true; y: (parent.height - self.height) / 2; clicked => { root.apply-changes(); } }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    if root.show-quick-find: QuickFindModal {
+        width: parent.width; height: parent.height;
+        query <=> root.qf-query; results: root.qf-results;
+        query-edited(q) => { root.qf-query-edited(q); }
+        result-clicked(idx) => { root.qf-result-clicked(idx); }
+        close => { root.show-quick-find = false; }
+    }
+    if root.show-review: ReviewModal {
+        width: parent.width; height: parent.height;
+        items: root.review-items; total-count: root.total-selected;
+        disk-text: root.staged-disk-text; ram-text: root.staged-ram-text; score-text: root.staged-score-text;
+        opt-restore-point: root.opt-restore-point; opt-dry-run: root.opt-dry-run; opt-show-terminal: root.opt-show-terminal;
+        restore-point-toggled(v) => { root.restore-point-toggled(v); }
+        dry-run-toggled(v) => { root.dry-run-toggled(v); }
+        show-terminal-toggled(v) => { root.show-terminal-toggled(v); }
+        apply-clicked => { root.show-review = false; root.apply-changes(); }
+        close => { root.show-review = false; }
+    }
+    if root.show-log: LogModal {
+        width: parent.width; height: parent.height;
+        job-title: root.job-title; job-running: root.job-running; progress: root.job-progress; freed-text: root.job-freed-text;
+        elapsed-text: root.job-elapsed-text; current-step: root.job-current-step;
+        ok-count: root.job-ok-count; warn-count: root.job-warn-count; err-count: root.job-err-count;
+        copied: root.log-copied; events: root.log-events;
+        copy-log-clicked => { root.copy-log-clicked(); }
+        rescan-clicked => { root.show-log = false; root.rescan-clicked(); }
+        close => { root.show-log = false; }
+    }
+    if root.show-confirm-revert: ConfirmRevertModal {
+        width: parent.width; height: parent.height;
+        confirm-dry-run => { root.show-confirm-revert = false; root.revert-confirmed(true); }
+        confirm-revert => { root.show-confirm-revert = false; root.revert-confirmed(false); }
+        close => { root.show-confirm-revert = false; }
+    }
+}

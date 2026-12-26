@@ -1,0 +1,904 @@
+import { ScrollView } from "std-widgets.slint";
+import { IconDisplay, IconSet } from "@lucide";
+import { Theme, LogEventData, QuickFindData, ReviewItemData } from "theme.slint";
+import { FluentButton, FluentProgressBar, FluentSearchBox, FluentTag, FluentToggle } from "components.slint";
+
+// Authentic Windows 11 ContentDialog modals
+export component QuickFindModal inherits Rectangle {
+    in-out property <string> query: "";
+    in property <[QuickFindData]> results;
+    callback query-edited(string);
+    callback result-clicked(int);
+    callback close;
+
+    private property <bool> revealed: false;
+    Timer {
+        interval: 20ms;
+        running: !root.revealed;
+        triggered => {
+            root.revealed = true;
+            qf-input.focus();
+        }
+    }
+
+    background: root.revealed ? Theme.backdrop : transparent;
+    animate background { duration: 150ms; easing: ease-out; }
+    TouchArea { clicked => { root.close(); } }
+
+    Rectangle {
+        width: min(620px, parent.width - 48px);
+        height: min(490px, parent.height - 64px);
+        x: (parent.width - self.width) / 2;
+        y: (parent.height - self.height) / 2 + (root.revealed ? 0px : 14px);
+        opacity: root.revealed ? 1.0 : 0.0;
+        animate y { duration: 200ms; easing: cubic-bezier(0.16, 1.0, 0.3, 1.0); }
+        animate opacity { duration: 160ms; easing: ease-out; }
+        border-radius: 10px;
+        background: Theme.dialog-bg;
+        border-width: 1px;
+        border-color: Theme.border-strong;
+        drop-shadow-blur: 36px;
+        drop-shadow-offset-y: 10px;
+        drop-shadow-color: #00000066;
+        clip: true;
+
+        TouchArea {}
+
+        VerticalLayout {
+            // Auto-focused search header
+            Rectangle {
+                height: 58px;
+                background: Theme.dialog-bg;
+                HorizontalLayout {
+                    padding-left: 18px; padding-right: 16px; spacing: 12px;
+                    IconDisplay {
+                        icon: IconSet.Search;
+                        size: 16px;
+                        stroke: Theme.accent-text;
+                        stroke-width: 2;
+                        y: (parent.height - self.height) / 2;
+                    }
+                    Rectangle {
+                        horizontal-stretch: 1;
+                        qf-input := TextInput {
+                            width: parent.width;
+                            height: parent.height;
+                            text <=> root.query;
+                            color: Theme.text;
+                            font-family: Theme.font;
+                            font-size: 14px;
+                            vertical-alignment: center;
+                            edited => { root.query-edited(self.text); }
+                            accepted => {
+                                if root.results.length > 0 { root.result-clicked(0); }
+                            }
+                        }
+                        if root.query == "": Text {
+                            x: 0px;
+                            width: parent.width;
+                            height: parent.height;
+                            text: "Search tweaks, apps, caches, or pages...";
+                            color: Theme.text-tertiary;
+                            font-family: Theme.font;
+                            font-size: 14px;
+                            horizontal-alignment: left;
+                            vertical-alignment: center;
+                        }
+                    }
+                    Rectangle {
+                        height: 22px; border-radius: 4px;
+                        background: Theme.ctl-bg; border-width: 1px; border-color: Theme.ctl-border;
+                        y: (parent.height - self.height) / 2;
+                        TouchArea { mouse-cursor: pointer; clicked => { root.close(); } }
+                        HorizontalLayout {
+                            padding-left: 7px; padding-right: 7px;
+                            Text { text: "Esc"; color: Theme.text-secondary; font-family: Theme.font-mono; font-size: 10px; vertical-alignment: center; }
+                        }
+                    }
+                }
+            }
+            Rectangle { height: 1px; background: Theme.divider; }
+
+            ScrollView {
+                vertical-stretch: 1;
+                content-width: self.width;
+                VerticalLayout {
+                    width: parent.width;
+                    padding: 8px;
+                    spacing: 2px;
+                    alignment: start;
+
+                    if root.results.length == 0: Rectangle {
+                        height: 180px;
+                        VerticalLayout {
+                            alignment: center; spacing: 6px;
+                            Text { text: "No matching items"; color: Theme.text-secondary; font-family: Theme.font; font-size: 13px; font-weight: 600; horizontal-alignment: center; }
+                            Text { text: "Try searching for Edge, Recall, DirectX, power, or Settings."; color: Theme.text-tertiary; font-family: Theme.font; font-size: 12px; horizontal-alignment: center; }
+                        }
+                    }
+
+                    for r[i] in root.results: Rectangle {
+                        height: 50px;
+                        border-radius: 6px;
+                        background: rta.has-hover ? Theme.card-hover : transparent;
+                        animate background { duration: 100ms; }
+                        rta := TouchArea {
+                            mouse-cursor: pointer;
+                            clicked => { root.result-clicked(i); }
+                        }
+                        HorizontalLayout {
+                            padding-left: 12px; padding-right: 12px; spacing: 10px;
+                            VerticalLayout {
+                                horizontal-stretch: 1; alignment: center; spacing: 1px;
+                                Text { text: r.title; color: Theme.text; font-family: Theme.font; font-size: 13px; font-weight: 600; overflow: elide; }
+                                Text { text: r.subtitle; color: Theme.text-secondary; font-family: Theme.font; font-size: 11px; overflow: elide; }
+                            }
+                            if r.is-applied: FluentTag { text: "Done"; kind: 1; y: (parent.height - self.height) / 2; }
+                            if !r.is-applied && r.is-selected: FluentTag { text: "Staged"; kind: 3; y: (parent.height - self.height) / 2; }
+                            FluentTag { text: r.meta-label; kind: r.is-warn ? 2 : 0; y: (parent.height - self.height) / 2; }
+                        }
+                    }
+                }
+            }
+
+            Rectangle {
+                height: 40px;
+                background: Theme.dialog-footer;
+                Rectangle { y: 0px; height: 1px; width: parent.width; background: Theme.divider; }
+                HorizontalLayout {
+                    padding-left: 16px; padding-right: 16px; alignment: space-between;
+                    Text {
+                        text: root.results.length + (root.results.length == 1 ? " result" : " results");
+                        color: Theme.text-tertiary; font-family: Theme.font-mono; font-size: 10px; vertical-alignment: center;
+                    }
+                    Text {
+                        text: "Enter to open top result  ·  Esc to close";
+                        color: Theme.text-tertiary; font-family: Theme.font; font-size: 11px; vertical-alignment: center;
+                    }
+                }
+            }
+        }
+    }
+}
+
+export component ReviewModal inherits Rectangle {
+    in property <[ReviewItemData]> items;
+    in property <int> total-count: 0;
+    in property <string> disk-text: "0 MB";
+    in property <string> ram-text: "0 MB";
+    in property <string> score-text: "";
+    in property <bool> opt-restore-point: true;
+    in property <bool> opt-dry-run: false;
+    in property <bool> opt-show-terminal: false;
+
+    callback restore-point-toggled(bool);
+    callback dry-run-toggled(bool);
+    callback show-terminal-toggled(bool);
+    callback apply-clicked;
+    callback close;
+
+    private property <bool> revealed: false;
+    Timer {
+        interval: 16ms;
+        running: !root.revealed;
+        triggered => { root.revealed = true; }
+    }
+
+    background: root.revealed ? Theme.backdrop : transparent;
+    animate background { duration: 150ms; easing: ease-out; }
+    TouchArea { clicked => { root.close(); } }
+
+    Rectangle {
+        width: min(680px, parent.width - 48px);
+        height: min(550px, parent.height - 56px);
+        x: (parent.width - self.width) / 2;
+        y: (parent.height - self.height) / 2 + (root.revealed ? 0px : 14px);
+        opacity: root.revealed ? 1.0 : 0.0;
+        animate y { duration: 200ms; easing: cubic-bezier(0.16, 1.0, 0.3, 1.0); }
+        animate opacity { duration: 160ms; easing: ease-out; }
+        border-radius: 10px;
+        background: Theme.dialog-bg;
+        border-width: 1px;
+        border-color: Theme.border-strong;
+        drop-shadow-blur: 36px;
+        drop-shadow-offset-y: 10px;
+        drop-shadow-color: #00000066;
+        clip: true;
+
+        TouchArea {}
+
+        VerticalLayout {
+            VerticalLayout {
+                padding: 24px;
+                spacing: 16px;
+                vertical-stretch: 1;
+
+                HorizontalLayout {
+                    spacing: 14px;
+                    alignment: space-between;
+                    HorizontalLayout {
+                        spacing: 14px; horizontal-stretch: 1;
+                        Rectangle {
+                            width: 42px; height: 42px; border-radius: 8px;
+                            y: (parent.height - self.height) / 2;
+                            background: Theme.accent-soft;
+                            border-width: 1px;
+                            border-color: Theme.accent.with-alpha(0.35);
+                            IconDisplay {
+                                icon: IconSet.ShieldCheck;
+                                size: 20px;
+                                stroke: Theme.accent-text;
+                                stroke-width: 1.9;
+                                x: 11px; y: 11px;
+                            }
+                        }
+                        VerticalLayout {
+                            alignment: center; spacing: 2px;
+                            Text { text: "Review changes"; color: Theme.text; font-family: Theme.font; font-size: 19px; font-weight: 600; letter-spacing: -0.3px; }
+                            Text { text: "Confirm selected optimizations before applying to Windows"; color: Theme.text-secondary; font-family: Theme.font; font-size: 12px; }
+                        }
+                    }
+                    if root.score-text != "": FluentTag { text: root.score-text; kind: 1; y: (parent.height - self.height) / 2; }
+                }
+
+                // 3-tile impact summary row
+                HorizontalLayout {
+                    spacing: 8px;
+                    for stat in [
+                        { label: "Actions", val: root.total-count + "", c: Theme.accent-text },
+                        { label: "Disk reclaim", val: root.disk-text, c: Theme.ok },
+                        { label: "Est. RAM freed", val: root.ram-text, c: Theme.text-secondary },
+                    ]: Rectangle {
+                        min-width: 0px; preferred-width: 0px; horizontal-stretch: 1;
+                        height: 46px; border-radius: 6px;
+                        background: Theme.card; border-width: 1px; border-color: Theme.border;
+                        HorizontalLayout {
+                            padding-left: 12px; padding-right: 12px;
+                            alignment: space-between;
+                            Text { text: stat.label; color: Theme.text-secondary; font-family: Theme.font; font-size: 12px; vertical-alignment: center; }
+                            Text { text: stat.val; color: stat.c; font-family: Theme.font-mono; font-size: 13px; font-weight: 500; vertical-alignment: center; }
+                        }
+                    }
+                }
+
+                // Recessed staged items list
+                Rectangle {
+                    vertical-stretch: 1;
+                    border-radius: 8px;
+                    background: Theme.console-bg;
+                    border-width: 1px;
+                    border-color: Theme.border;
+                    clip: true;
+
+                    VerticalLayout {
+                        Rectangle {
+                            height: 34px; background: Theme.card-subtle;
+                            HorizontalLayout {
+                                padding-left: 14px; padding-right: 14px; alignment: space-between;
+                                Text { text: "Queued items"; color: Theme.text-secondary; font-family: Theme.font; font-size: 12px; font-weight: 600; vertical-alignment: center; }
+                                Text { text: root.total-count + (root.total-count == 1 ? " item" : " items"); color: Theme.text-tertiary; font-family: Theme.font-mono; font-size: 11px; vertical-alignment: center; }
+                            }
+                        }
+                        Rectangle { height: 1px; background: Theme.divider; }
+
+                        ScrollView {
+                            vertical-stretch: 1;
+                            content-width: self.width;
+                            VerticalLayout {
+                                width: parent.width;
+                                alignment: start;
+                                for it[i] in root.items: VerticalLayout {
+                                    HorizontalLayout {
+                                        height: 40px; padding-left: 12px; padding-right: 14px; spacing: 10px;
+                                        FluentTag { text: it.group-label; kind: 0; y: (parent.height - self.height) / 2; }
+                                        Text { text: it.title; color: Theme.text; font-family: Theme.font; font-size: 13px; vertical-alignment: center; overflow: elide; horizontal-stretch: 1; }
+                                        if it.size-label != "": Text { text: it.size-label; color: Theme.text-secondary; font-family: Theme.font-mono; font-size: 11px; font-weight: 500; vertical-alignment: center; }
+                                    }
+                                    if i < root.items.length - 1: Rectangle { height: 1px; background: Theme.divider; }
+                                }
+                            }
+                        }
+                    }
+                }
+
+                HorizontalLayout {
+                    spacing: 22px;
+                    HorizontalLayout {
+                        spacing: 8px;
+                        FluentToggle { checked: root.opt-restore-point; y: (parent.height - self.height) / 2; toggled => { root.restore-point-toggled(!root.opt-restore-point); } }
+                        Text { text: "Restore point"; color: Theme.text-secondary; font-family: Theme.font; font-size: 12px; vertical-alignment: center; }
+                    }
+                    HorizontalLayout {
+                        spacing: 8px;
+                        FluentToggle { checked: root.opt-dry-run; y: (parent.height - self.height) / 2; toggled => { root.dry-run-toggled(!root.opt-dry-run); } }
+                        Text { text: "Dry run preview"; color: Theme.text-secondary; font-family: Theme.font; font-size: 12px; vertical-alignment: center; }
+                    }
+                    HorizontalLayout {
+                        spacing: 8px;
+                        FluentToggle { checked: root.opt-show-terminal; y: (parent.height - self.height) / 2; toggled => { root.show-terminal-toggled(!root.opt-show-terminal); } }
+                        Text { text: "Show PowerShell"; color: Theme.text-secondary; font-family: Theme.font; font-size: 12px; vertical-alignment: center; }
+                    }
+                }
+            }
+
+            Rectangle {
+                height: 66px;
+                background: Theme.dialog-footer;
+                Rectangle { y: 0px; height: 1px; width: parent.width; background: Theme.divider; }
+                HorizontalLayout {
+                    padding-left: 24px; padding-right: 24px;
+                    spacing: 10px; alignment: space-between;
+                    Text {
+                        text: root.opt-dry-run ? "Dry run logs actions without modifying Windows." : "Registry & service changes are backed up automatically.";
+                        color: Theme.text-tertiary; font-family: Theme.font; font-size: 12px;
+                        vertical-alignment: center; horizontal-stretch: 1; overflow: elide;
+                    }
+                    HorizontalLayout {
+                        spacing: 8px;
+                        FluentButton { label: "Cancel"; y: (parent.height - self.height) / 2; clicked => { root.close(); } }
+                        FluentButton {
+                            label: root.opt-dry-run ? "Run preview" : "Apply changes";
+                            primary: true;
+                            enabled: root.total-count > 0;
+                            y: (parent.height - self.height) / 2;
+                            clicked => { root.apply-clicked(); }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+export component LogModal inherits Rectangle {
+    in property <string> job-title: "Activity log";
+    in property <bool> job-running: false;
+    in property <float> progress: 0.0;
+    in property <string> freed-text: "";
+    in property <string> elapsed-text: "00:00";
+    in property <string> current-step: "";
+    in property <int> ok-count: 0;
+    in property <int> warn-count: 0;
+    in property <int> err-count: 0;
+    in property <bool> copied: false;
+    in property <[LogEventData]> events;
+
+    callback copy-log-clicked;
+    callback rescan-clicked;
+    callback close;
+
+    private property <bool> revealed: false;
+    private property <float> spin-a: Math.mod(animation-tick() / 16ms * 5.0, 360.0);
+    private property <float> shimmer-x: Math.mod(animation-tick() / 16ms * 0.016, 1.5) - 0.5;
+    private property <int> pct: Math.round(Math.clamp(root.progress, 0.0, 1.0) * 100.0);
+
+    Timer {
+        interval: 16ms;
+        running: !root.revealed;
+        triggered => { root.revealed = true; }
+    }
+
+    background: root.revealed ? Theme.backdrop : transparent;
+    animate background { duration: 150ms; easing: ease-out; }
+    TouchArea { clicked => { root.close(); } }
+
+    Rectangle {
+        width: min(760px, parent.width - 48px);
+        height: min(560px, parent.height - 56px);
+        x: (parent.width - self.width) / 2;
+        y: (parent.height - self.height) / 2 + (root.revealed ? 0px : 14px);
+        opacity: root.revealed ? 1.0 : 0.0;
+        animate y { duration: 200ms; easing: cubic-bezier(0.16, 1.0, 0.3, 1.0); }
+        animate opacity { duration: 160ms; easing: ease-out; }
+        border-radius: 10px;
+        background: Theme.dialog-bg;
+        border-width: 1px;
+        border-color: Theme.border-strong;
+        drop-shadow-blur: 36px;
+        drop-shadow-offset-y: 10px;
+        drop-shadow-color: #00000066;
+        clip: true;
+
+        TouchArea {}
+
+        VerticalLayout {
+            // Body
+            VerticalLayout {
+                padding: 24px;
+                spacing: 16px;
+                vertical-stretch: 1;
+
+                // Header with animated status icon tile + live % + elapsed timer
+                HorizontalLayout {
+                    spacing: 14px;
+                    alignment: space-between;
+
+                    HorizontalLayout {
+                        spacing: 14px;
+                        horizontal-stretch: 1;
+                        min-width: 0px;
+
+                        Rectangle {
+                            width: 42px;
+                            height: 42px;
+                            border-radius: 8px;
+                            y: (parent.height - self.height) / 2;
+                            background: root.job-running ? Theme.accent-soft
+                                : root.err-count > 0 ? Theme.danger-bg
+                                : root.warn-count > 0 ? Theme.warn-bg
+                                : root.events.length > 0 ? Theme.ok-bg
+                                : Theme.card;
+                            border-width: 1px;
+                            border-color: root.job-running ? Theme.accent.with-alpha(0.4)
+                                : root.err-count > 0 ? Theme.danger.with-alpha(0.35)
+                                : root.warn-count > 0 ? Theme.warn-border
+                                : root.events.length > 0 ? Theme.ok.with-alpha(0.35)
+                                : Theme.border;
+
+                            if root.job-running: Path {
+                                x: 10px; y: 10px;
+                                width: 22px; height: 22px;
+                                viewbox-width: 24; viewbox-height: 24;
+                                fill: transparent;
+                                stroke: Theme.accent-text;
+                                stroke-width: 2.5px;
+                                stroke-line-cap: round;
+                                commands: "M 12 3 A 9 9 0 0 1 21 12";
+                                transform-origin: { x: 11px, y: 11px };
+                                transform-rotation: root.spin-a * 1deg;
+                            }
+                            if !root.job-running && root.err-count > 0: Text {
+                                text: "!";
+                                color: Theme.danger;
+                                font-family: Theme.font;
+                                font-size: 18px;
+                                font-weight: 700;
+                                horizontal-alignment: center;
+                                vertical-alignment: center;
+                            }
+                            if !root.job-running && root.err-count == 0 && root.warn-count > 0: Text {
+                                text: "!";
+                                color: Theme.warn;
+                                font-family: Theme.font;
+                                font-size: 18px;
+                                font-weight: 700;
+                                horizontal-alignment: center;
+                                vertical-alignment: center;
+                            }
+                            if !root.job-running && root.err-count == 0 && root.warn-count == 0 && root.events.length > 0: IconDisplay {
+                                icon: IconSet.Check;
+                                size: 20px;
+                                stroke: Theme.ok;
+                                stroke-width: 2.4;
+                                x: 11px; y: 11px;
+                            }
+                            if !root.job-running && root.events.length == 0: IconDisplay {
+                                icon: IconSet.Terminal;
+                                size: 18px;
+                                stroke: Theme.text-secondary;
+                                stroke-width: 1.8;
+                                x: 12px; y: 12px;
+                            }
+                        }
+
+                        VerticalLayout {
+                            horizontal-stretch: 1;
+                            alignment: center;
+                            spacing: 2px;
+                            min-width: 0px;
+                            Text {
+                                text: root.job-title;
+                                color: Theme.text;
+                                font-family: Theme.font;
+                                font-size: 19px;
+                                font-weight: 600;
+                                letter-spacing: -0.3px;
+                                overflow: elide;
+                            }
+                            Text {
+                                text: root.current-step != "" ? root.current-step
+                                    : (root.job-running ? "Preparing tasks..." : root.events.length > 0 ? "Execution finished" : "Ready");
+                                color: Theme.text-secondary;
+                                font-family: Theme.font;
+                                font-size: 12px;
+                                overflow: elide;
+                            }
+                        }
+                    }
+
+                    HorizontalLayout {
+                        spacing: 12px;
+                        horizontal-stretch: 0;
+                        alignment: end;
+
+                        if root.job-running || root.events.length > 0: VerticalLayout {
+                            alignment: center;
+                            spacing: 1px;
+                            Text {
+                                text: root.pct + "%";
+                                color: Theme.text;
+                                font-family: Theme.font-mono;
+                                font-size: 16px;
+                                font-weight: 500;
+                                horizontal-alignment: right;
+                            }
+                            Text {
+                                text: root.elapsed-text;
+                                color: Theme.text-tertiary;
+                                font-family: Theme.font-mono;
+                                font-size: 11px;
+                                horizontal-alignment: right;
+                            }
+                        }
+
+                        FluentTag {
+                            text: root.job-running ? "Running"
+                                : root.err-count > 0 ? "Errors"
+                                : root.warn-count > 0 ? "Warnings"
+                                : root.events.length > 0 ? "Done" : "Idle";
+                            kind: root.job-running ? 3
+                                : root.err-count > 0 ? 3
+                                : root.warn-count > 0 ? 2
+                                : root.events.length > 0 ? 1 : 0;
+                            y: (parent.height - self.height) / 2;
+                        }
+                    }
+                }
+
+                // 6px gliding progress rail with live shimmer pulse while running
+                Rectangle {
+                    height: 6px;
+                    border-radius: 3px;
+                    background: Theme.track;
+                    clip: true;
+
+                    Rectangle {
+                        x: 0px; y: 0px; height: parent.height;
+                        width: parent.width * Math.clamp(root.progress, root.job-running ? 0.04 : 0.0, 1.0);
+                        border-radius: 3px;
+                        background: root.job-running ? Theme.accent
+                            : root.err-count > 0 ? Theme.danger
+                            : root.warn-count > 0 ? Theme.warn
+                            : Theme.ok;
+                        clip: true;
+                        animate width { duration: 300ms; easing: cubic-bezier(0.16, 1.0, 0.3, 1.0); }
+                        animate background { duration: 200ms; }
+
+                        if root.job-running: Rectangle {
+                            x: parent.width * root.shimmer-x;
+                            y: 0px;
+                            height: parent.height;
+                            width: max(36px, parent.width * 0.35);
+                            background: @linear-gradient(90deg, transparent 0%, #ffffff55 50%, transparent 100%);
+                        }
+                    }
+                }
+
+                // Compact 4-tile summary counters
+                HorizontalLayout {
+                    spacing: 8px;
+                    for stat in [
+                        { label: "Completed", val: root.ok-count + "", c: Theme.ok },
+                        { label: "Warnings", val: root.warn-count + "", c: Theme.warn },
+                        { label: "Errors", val: root.err-count + "", c: Theme.danger },
+                        { label: root.freed-text != "" ? "Disk freed" : "Elapsed", val: root.freed-text != "" ? root.freed-text : root.elapsed-text, c: Theme.accent-text },
+                    ]: Rectangle {
+                        min-width: 0px; preferred-width: 0px; horizontal-stretch: 1;
+                        height: 46px;
+                        border-radius: 6px;
+                        background: Theme.card;
+                        border-width: 1px;
+                        border-color: Theme.border;
+                        HorizontalLayout {
+                            padding-left: 12px; padding-right: 12px;
+                            alignment: space-between;
+                            HorizontalLayout {
+                                spacing: 7px;
+                                Rectangle {
+                                    width: 6px; height: 6px; border-radius: 3px;
+                                    background: stat.c;
+                                    y: (parent.height - self.height) / 2;
+                                }
+                                Text {
+                                    text: stat.label;
+                                    color: Theme.text-secondary;
+                                    font-family: Theme.font;
+                                    font-size: 12px;
+                                    vertical-alignment: center;
+                                }
+                            }
+                            Text {
+                                text: stat.val;
+                                color: Theme.text;
+                                font-family: Theme.font-mono;
+                                font-size: 13px;
+                                font-weight: 500;
+                                vertical-alignment: center;
+                            }
+                        }
+                    }
+                }
+
+                // Recessed activity output panel with header + Copy button
+                Rectangle {
+                    vertical-stretch: 1;
+                    border-radius: 8px;
+                    background: Theme.is-light ? #f7f7f7 : #161616;
+                    border-width: 1px;
+                    border-color: Theme.border;
+                    clip: true;
+
+                    VerticalLayout {
+                        // Subtle panel header
+                        Rectangle {
+                            height: 36px;
+                            background: Theme.card-subtle;
+                            HorizontalLayout {
+                                padding-left: 14px; padding-right: 10px;
+                                alignment: space-between;
+                                HorizontalLayout {
+                                    spacing: 8px;
+                                    Text {
+                                        text: "Activity output";
+                                        color: Theme.text-secondary;
+                                        font-family: Theme.font;
+                                        font-size: 12px;
+                                        font-weight: 600;
+                                        vertical-alignment: center;
+                                    }
+                                    Text {
+                                        text: root.events.length + (root.events.length == 1 ? " entry" : " entries");
+                                        color: Theme.text-tertiary;
+                                        font-family: Theme.font-mono;
+                                        font-size: 11px;
+                                        vertical-alignment: center;
+                                    }
+                                }
+                                if root.events.length > 0: Rectangle {
+                                    height: 24px;
+                                    border-radius: 4px;
+                                    y: (parent.height - self.height) / 2;
+                                    background: cpta.has-hover ? Theme.ctl-hover : transparent;
+                                    border-width: 1px;
+                                    border-color: cpta.has-hover ? Theme.ctl-border : transparent;
+                                    animate background { duration: 110ms; }
+                                    cpta := TouchArea {
+                                        mouse-cursor: pointer;
+                                        clicked => { root.copy-log-clicked(); }
+                                    }
+                                    HorizontalLayout {
+                                        padding-left: 9px; padding-right: 9px;
+                                        Text {
+                                            text: root.copied ? "Copied!" : "Copy log";
+                                            color: root.copied ? Theme.ok : Theme.text-secondary;
+                                            font-family: Theme.font;
+                                            font-size: 11px;
+                                            font-weight: 500;
+                                            vertical-alignment: center;
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                        Rectangle { height: 1px; background: Theme.divider; }
+
+                        ScrollView {
+                            vertical-stretch: 1;
+                            content-width: self.width;
+                            VerticalLayout {
+                                width: parent.width;
+                                padding: 6px;
+                                spacing: 2px;
+                                alignment: start;
+
+                                if root.events.length == 0: Rectangle {
+                                    height: 180px;
+                                    VerticalLayout {
+                                        alignment: center;
+                                        spacing: 8px;
+                                        IconDisplay {
+                                            icon: IconSet.Terminal;
+                                            size: 24px;
+                                            stroke: Theme.text-tertiary;
+                                            stroke-width: 1.6;
+                                            x: (parent.width - self.width) / 2;
+                                        }
+                                        Text {
+                                            text: "No activity recorded yet";
+                                            color: Theme.text-secondary;
+                                            font-family: Theme.font;
+                                            font-size: 13px;
+                                            font-weight: 600;
+                                            horizontal-alignment: center;
+                                        }
+                                        Text {
+                                            text: "Stage tweaks or run a dry run to see live engine output here.";
+                                            color: Theme.text-tertiary;
+                                            font-family: Theme.font;
+                                            font-size: 12px;
+                                            horizontal-alignment: center;
+                                        }
+                                    }
+                                }
+
+                                for ev[i] in root.events: Rectangle {
+                                    private property <bool> is-active-row: root.job-running && i == root.events.length - 1;
+                                    border-radius: 5px;
+                                    background: is-active-row ? Theme.accent-soft
+                                        : (ev.level == 3 ? Theme.danger-bg.with-alpha(0.55) : transparent);
+
+                                    if is-active-row: Rectangle {
+                                        x: 0px; y: 5px;
+                                        width: 2px; height: parent.height - 10px;
+                                        border-radius: 1px;
+                                        background: Theme.accent;
+                                    }
+
+                                    HorizontalLayout {
+                                        padding-left: 10px;
+                                        padding-right: 10px;
+                                        padding-top: 7px;
+                                        padding-bottom: 7px;
+                                        spacing: 10px;
+
+                                        Text {
+                                            text: ev.ts;
+                                            color: Theme.text-tertiary;
+                                            font-family: Theme.font-mono;
+                                            font-size: 11px;
+                                            width: 62px;
+                                            vertical-alignment: top;
+                                        }
+
+                                        // Fixed-width status level badge
+                                        Rectangle {
+                                            width: 48px;
+                                            height: 18px;
+                                            border-radius: 4px;
+                                            background: ev.level == 1 || ev.level == 4 ? Theme.ok-bg
+                                                : ev.level == 2 ? Theme.warn-bg
+                                                : ev.level == 3 ? Theme.danger-bg
+                                                : ev.level == 5 ? Theme.accent-soft
+                                                : Theme.ctl-bg;
+                                            Text {
+                                                text: ev.level == 1 ? "OK"
+                                                    : ev.level == 2 ? "WARN"
+                                                    : ev.level == 3 ? "ERR"
+                                                    : ev.level == 4 ? "DONE"
+                                                    : ev.level == 5 ? "STEP"
+                                                    : "INFO";
+                                                color: ev.level == 1 || ev.level == 4 ? Theme.ok
+                                                    : ev.level == 2 ? Theme.warn
+                                                    : ev.level == 3 ? Theme.danger
+                                                    : ev.level == 5 ? Theme.accent-text
+                                                    : Theme.text-secondary;
+                                                font-family: Theme.font-mono;
+                                                font-size: 9px;
+                                                font-weight: 500;
+                                                horizontal-alignment: center;
+                                                vertical-alignment: center;
+                                            }
+                                        }
+
+                                        Text {
+                                            text: ev.msg;
+                                            color: is-active-row ? Theme.text : Theme.text-secondary;
+                                            font-family: Theme.font-mono;
+                                            font-size: 11px;
+                                            wrap: word-wrap;
+                                            horizontal-stretch: 1;
+                                            vertical-alignment: center;
+                                        }
+
+                                        if is-active-row: Rectangle {
+                                            width: 6px; height: 6px; border-radius: 3px;
+                                            background: Theme.accent-text;
+                                            opacity: 0.4 + 0.6 * Math.abs(Math.sin(animation-tick() / 16ms * 3.0deg));
+                                            y: (parent.height - self.height) / 2;
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            // Win11 ContentDialog footer strip
+            Rectangle {
+                height: 66px;
+                background: Theme.dialog-footer;
+                Rectangle { y: 0px; height: 1px; width: parent.width; background: Theme.divider; }
+                HorizontalLayout {
+                    padding-left: 24px; padding-right: 24px;
+                    spacing: 10px; alignment: space-between;
+                    Text {
+                        text: root.job-running
+                            ? "Safe to hide — tasks continue running in the background."
+                            : (root.events.length > 0 ? "Finished — rescan to verify updated system status." : "");
+                        color: Theme.text-tertiary;
+                        font-family: Theme.font;
+                        font-size: 12px;
+                        vertical-alignment: center;
+                        horizontal-stretch: 1;
+                        overflow: elide;
+                    }
+                    HorizontalLayout {
+                        spacing: 8px;
+                        FluentButton {
+                            label: "Rescan";
+                            enabled: !root.job-running;
+                            y: (parent.height - self.height) / 2;
+                            clicked => { root.rescan-clicked(); }
+                        }
+                        FluentButton {
+                            label: root.job-running ? "Hide" : "Done";
+                            primary: !root.job-running;
+                            y: (parent.height - self.height) / 2;
+                            clicked => { root.close(); }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+export component ConfirmRevertModal inherits Rectangle {
+    callback confirm-dry-run;
+    callback confirm-revert;
+    callback close;
+
+    private property <bool> revealed: false;
+    Timer {
+        interval: 16ms;
+        running: !root.revealed;
+        triggered => { root.revealed = true; }
+    }
+
+    background: root.revealed ? Theme.backdrop : transparent;
+    animate background { duration: 150ms; easing: ease-out; }
+    TouchArea { clicked => { root.close(); } }
+
+    Rectangle {
+        width: min(460px, parent.width - 48px);
+        height: 220px;
+        x: (parent.width - self.width) / 2;
+        y: (parent.height - self.height) / 2 + (root.revealed ? 0px : 14px);
+        opacity: root.revealed ? 1.0 : 0.0;
+        animate y { duration: 200ms; easing: cubic-bezier(0.16, 1.0, 0.3, 1.0); }
+        animate opacity { duration: 160ms; easing: ease-out; }
+        border-radius: 8px;
+        background: Theme.dialog-bg;
+        border-width: 1px;
+        border-color: Theme.border-strong;
+        drop-shadow-blur: 32px;
+        drop-shadow-offset-y: 8px;
+        drop-shadow-color: #00000055;
+        clip: true;
+
+        TouchArea {}
+
+        VerticalLayout {
+            VerticalLayout {
+                padding: 22px; spacing: 8px; vertical-stretch: 1;
+                Text { text: "Restore Windows defaults?"; color: Theme.text; font-family: Theme.font; font-size: 18px; font-weight: 600; }
+                Text {
+                    text: "This reverts WinPurge registry, service, privacy, and power tweaks back to stock Windows defaults. Removed apps or deleted caches cannot be restored.";
+                    color: Theme.text-secondary; font-family: Theme.font; font-size: 13px; wrap: word-wrap;
+                }
+            }
+            Rectangle {
+                height: 68px;
+                background: Theme.dialog-footer;
+                Rectangle { y: 0px; height: 1px; width: parent.width; background: Theme.divider; }
+                HorizontalLayout {
+                    padding-left: 22px; padding-right: 22px; spacing: 8px; alignment: end;
+                    FluentButton { label: "Restore defaults"; danger: true; y: (parent.height - self.height) / 2; clicked => { root.confirm-revert(); } }
+                    FluentButton { label: "Dry run"; y: (parent.height - self.height) / 2; clicked => { root.confirm-dry-run(); } }
+                    FluentButton { label: "Cancel"; y: (parent.height - self.height) / 2; clicked => { root.close(); } }
+                }
+            }
+        }
+    }
+}

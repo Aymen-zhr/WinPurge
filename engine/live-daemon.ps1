@@ -589,14 +589,15 @@ try {
                 nonPagedPoolMB = $nonPagedPoolMB
             }
             storage   = @{
-                totalBytes = $sysDiskTotal
-                usedBytes  = $sysDiskUsed
-                freeBytes  = $sysDiskFree
-                usedPct    = $sysDiskPct
-                activePct  = $diskActivePct
-                readMBps   = $diskReadMBps
-                writeMBps  = $diskWriteMBps
-                drives     = [object[]]$drivesList.ToArray()
+                osDriveLetter = $sysDriveLetter
+                totalBytes    = $sysDiskTotal
+                usedBytes     = $sysDiskUsed
+                freeBytes     = $sysDiskFree
+                usedPct       = $sysDiskPct
+                activePct     = $diskActivePct
+                readMBps      = $diskReadMBps
+                writeMBps     = $diskWriteMBps
+                drives        = [object[]]$drivesList.ToArray()
             }
             network   = @{
                 rxKBps = $rxKBps

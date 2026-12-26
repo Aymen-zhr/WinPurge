@@ -154,7 +154,13 @@ function Get-WinPurgeHardwareSnapshot {
                     } elseif ($rawMem -is [byte[]] -and $rawMem.Length -ge 4) {
                         $bytes = [int64][BitConverter]::ToUInt32($rawMem, 0)
                     } else {
-                        try { $bytes = [int64]$rawMem } catch { $bytes = [int64]0 }
+                        try {
+                            if ($rawMem -is [int] -and $rawMem -lt 0) {
+                                $bytes = [int64][BitConverter]::ToUInt32([BitConverter]::GetBytes($rawMem), 0)
+                            } else {
+                                $bytes = [int64]$rawMem
+                            }
+                        } catch { $bytes = [int64]0 }
                     }
                     if ($bytes -gt $best) { $best = $bytes }
                 }
@@ -169,13 +175,19 @@ function Get-WinPurgeHardwareSnapshot {
     $batteries = @(Get-CimInstance Win32_Battery -ErrorAction SilentlyContinue)
 
     $laptopChassis = @(8, 9, 10, 11, 14, 30, 31, 32)
+    $desktopChassis = @(3, 4, 5, 6, 7, 13, 15, 16)
     $chassisIsLaptop = $false
+    $chassisIsDesktop = $false
     foreach ($enc in $enclosures) {
         if ($null -ne $enc.ChassisTypes) {
             foreach ($ct in @($enc.ChassisTypes)) {
-                if ($laptopChassis -contains [int]$ct) {
+                $ctInt = [int]$ct
+                if ($laptopChassis -contains $ctInt) {
                     $chassisIsLaptop = $true
                     break
+                }
+                if ($desktopChassis -contains $ctInt) {
+                    $chassisIsDesktop = $true
                 }
             }
         }
@@ -183,7 +195,8 @@ function Get-WinPurgeHardwareSnapshot {
     }
 
     $hasBattery = [bool]($batteries.Count -gt 0)
-    $isLaptop = ($null -ne $compSys -and [int]$compSys.PCSystemType -eq 2) -or $chassisIsLaptop -or $hasBattery
+    $pcTypeIsMobile = ($null -ne $compSys -and [int]$compSys.PCSystemType -eq 2)
+    $isLaptop = $pcTypeIsMobile -or $chassisIsLaptop -or ($hasBattery -and (-not $chassisIsDesktop))
     $formFactor = if ($isLaptop) { "Laptop" } else { "Desktop" }
 
     $batteryInfo = $null
@@ -736,7 +749,7 @@ function Build-WinPurgeAdaptiveProfile {
     $recPowerPlan = ((-not $isLaptop) -and (-not $cpuIsDualCcdX3D))
     $recTimer = ((-not $isLaptop) -and $isWin11)
     $recHags = $gpuSupportsHags
-    $recTransparency = (($totalGB -le 16) -or (-not $gpuDiscrete) -or (-not $isLaptop))
+    $recTransparency = (($totalGB -le 16) -or (-not $gpuDiscrete))
     $recHibernation = (-not $isLaptop)
 
     $recommendedPerfIds = @()

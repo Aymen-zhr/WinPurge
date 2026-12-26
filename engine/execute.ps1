@@ -1,4 +1,4 @@
-﻿# WinPurge - Privileged Execution Engine (engine/execute.ps1)
+# WinPurge - Privileged Execution Engine (engine/execute.ps1)
 param(
     [Parameter(Mandatory=$true)][string]$JobFile,
     [Parameter(Mandatory=$true)][string]$LogFile,
@@ -53,8 +53,17 @@ $script:BackupData = [ordered]@{
 }
 
 function Initialize-BackupContext([string]$JobFilePath) {
-    $repoRoot = Split-Path -Parent $PSScriptRoot
-    $jobsDir = Join-Path $repoRoot ".jobs"
+    $jobsDir = $null
+    if (-not [string]::IsNullOrWhiteSpace($JobFilePath)) {
+        $candDir = Split-Path -Parent $JobFilePath
+        if (-not [string]::IsNullOrWhiteSpace($candDir)) {
+            $jobsDir = $candDir
+        }
+    }
+    if ([string]::IsNullOrWhiteSpace($jobsDir)) {
+        $repoRoot = Split-Path -Parent $PSScriptRoot
+        $jobsDir = Join-Path $repoRoot ".jobs"
+    }
     if (-not (Test-Path -LiteralPath $jobsDir)) {
         New-Item -ItemType Directory -Path $jobsDir -Force -ErrorAction SilentlyContinue | Out-Null
     }
@@ -116,11 +125,20 @@ function Backup-RegVal([string]$RegPath, [string]$Name) {
 
 function Backup-CreatedRegKey([string]$RegPath) {
     if ($dryRun -or [string]::IsNullOrWhiteSpace($RegPath)) { return }
-    $k = $RegPath.ToLowerInvariant()
-    if ($script:BackupCreatedKeySeen.ContainsKey($k)) { return }
-    $script:BackupCreatedKeySeen[$k] = $true
-    if (-not (Test-Path -LiteralPath $RegPath -ErrorAction SilentlyContinue)) {
-        $null = $script:BackupData.createdKeys.Add($RegPath)
+    $curr = $RegPath.TrimEnd('\')
+    $toAdd = New-Object System.Collections.Generic.List[string]
+    while (-not [string]::IsNullOrWhiteSpace($curr) -and $curr -match '^[^\\]+:\\.+') {
+        $k = $curr.ToLowerInvariant()
+        if ($script:BackupCreatedKeySeen.ContainsKey($k)) { break }
+        if (Test-Path -LiteralPath $curr -ErrorAction SilentlyContinue) { break }
+        $script:BackupCreatedKeySeen[$k] = $true
+        $null = $toAdd.Add($curr)
+        $parent = Split-Path -Path $curr -Parent
+        if ([string]::IsNullOrWhiteSpace($parent) -or $parent -eq $curr) { break }
+        $curr = $parent.TrimEnd('\')
+    }
+    foreach ($added in $toAdd) {
+        $null = $script:BackupData.createdKeys.Add($added)
     }
 }
 
@@ -166,8 +184,21 @@ function Save-BackupSnapshot {
             hibernation = $script:BackupData.hibernation
         }
         $utf8NoBom = New-Object System.Text.UTF8Encoding($false)
-        [System.IO.File]::WriteAllText($script:BackupFile, ($payload | ConvertTo-Json -Depth 6), $utf8NoBom)
-    } catch {}
+        $jsonText = $payload | ConvertTo-Json -Depth 6
+        $tmpFile = "$($script:BackupFile).tmp"
+        [System.IO.File]::WriteAllText($tmpFile, $jsonText, $utf8NoBom)
+        if ([System.IO.File]::Exists($script:BackupFile)) {
+            [System.IO.File]::Replace($tmpFile, $script:BackupFile, $null)
+        } else {
+            [System.IO.File]::Move($tmpFile, $script:BackupFile)
+        }
+    } catch {
+        try {
+            if ($tmpFile -and [System.IO.File]::Exists($tmpFile)) {
+                [System.IO.File]::Delete($tmpFile)
+            }
+        } catch {}
+    }
 }
 
 function Write-JobEvent {
@@ -643,6 +674,7 @@ function Set-RegVal([string]$RegPath, [string]$Name, $Value, [string]$Type = "DW
         }
 
         $regKey.SetValue($targetName, $typedVal, $kindEnum)
+        Save-BackupSnapshot
         return $true
     } catch {
         $script:LastRegError = $_.Exception.Message
@@ -662,16 +694,27 @@ function Disable-SystemService([string]$ServiceName, [bool]$DryRun = $false) {
             Stop-Service -Name $ServiceName -Force -ErrorAction Stop
         }
         Set-Service -Name $ServiceName -StartupType Disabled -ErrorAction Stop
+        Save-BackupSnapshot
         return $true
     } catch {
         return $false
     }
 }
 
-function Remove-AppxWithUnlock([string]$Pattern, [bool]$DryRun = $false) {
-    $pkgs = @(Get-AppxPackage -Name "*$Pattern*" -ErrorAction SilentlyContinue)
+function Remove-AppxWithUnlock([string]$Pattern, [bool]$DryRun = $false, [string[]]$ExcludePatterns = @()) {
+    $pkgs = @(Get-AppxPackage -Name "*$Pattern*" -ErrorAction SilentlyContinue | Where-Object {
+        $n = $_.Name
+        $excluded = $false
+        foreach ($ex in $ExcludePatterns) {
+            if ($n -like $ex) { $excluded = $true; break }
+        }
+        -not $excluded
+    })
     $totalRemoved = 0
+    $failedCount = 0
     $freed = [int64]0
+    $provOk = $true
+    $allUsersOk = $script:IsAdmin
     $userSid = ([System.Security.Principal.WindowsIdentity]::GetCurrent()).User.Value
 
     foreach ($pkg in $pkgs) {
@@ -690,17 +733,42 @@ function Remove-AppxWithUnlock([string]$Pattern, [bool]$DryRun = $false) {
         } catch {}
 
         Remove-AppxPackage -Package $pkg.PackageFullName -ErrorAction SilentlyContinue
-        Remove-AppxPackage -Package $pkg.PackageFullName -AllUsers -ErrorAction SilentlyContinue
-        $freed += $pSize
-        $totalRemoved++
+        if ($script:IsAdmin) {
+            Remove-AppxPackage -Package $pkg.PackageFullName -AllUsers -ErrorAction SilentlyContinue
+            $stillPresent = Get-AppxPackage -AllUsers -Name $pkg.Name -ErrorAction SilentlyContinue | Where-Object { $_.PackageFullName -eq $pkg.PackageFullName }
+        } else {
+            $stillPresent = Get-AppxPackage -Name $pkg.Name -ErrorAction SilentlyContinue | Where-Object { $_.PackageFullName -eq $pkg.PackageFullName }
+        }
+        if ($null -eq $stillPresent) {
+            $freed += $pSize
+            $totalRemoved++
+        } else {
+            $failedCount++
+        }
     }
 
     if (-not $DryRun) {
-        Get-AppxProvisionedPackage -Online -ErrorAction SilentlyContinue | Where-Object { $_.DisplayName -like "*$Pattern*" } | ForEach-Object {
-            Remove-AppxProvisionedPackage -Online -PackageName $_.PackageName -ErrorAction SilentlyContinue | Out-Null
+        if ($script:IsAdmin) {
+            $provPkgs = @(Get-AppxProvisionedPackage -Online -ErrorAction SilentlyContinue | Where-Object {
+                $dn = $_.DisplayName
+                if ($dn -notlike "*$Pattern*") { return $false }
+                foreach ($ex in $ExcludePatterns) {
+                    if ($dn -like $ex) { return $false }
+                }
+                return $true
+            })
+            foreach ($pp in $provPkgs) {
+                try {
+                    Remove-AppxProvisionedPackage -Online -PackageName $pp.PackageName -ErrorAction Stop | Out-Null
+                } catch {
+                    $provOk = $false
+                }
+            }
+        } else {
+            $provOk = $false
         }
     }
-    return @{ count = $totalRemoved; freed = $freed }
+    return @{ count = $totalRemoved; failed = $failedCount; freed = $freed; ok = ($failedCount -eq 0); allUsersOk = [bool]$allUsersOk; provisionedOk = [bool]$provOk }
 }
 
 # Read Job Config
@@ -865,6 +933,7 @@ if ($edgeItems.Count -gt 0) {
                     $edgeUninstKey = "HKLM:\SOFTWARE\WOW6432Node\Microsoft\Windows\CurrentVersion\Uninstall\Microsoft Edge"
                     Backup-RegVal $edgeUninstKey "NoRemove"
                     Remove-ItemProperty -Path $edgeUninstKey -Name "NoRemove" -ErrorAction SilentlyContinue
+                    Save-BackupSnapshot
 
                     $setups = @(Get-ChildItem "$edgeAppPath\Application\*\Installer\setup.exe" -ErrorAction SilentlyContinue)
                     foreach ($s in $setups) {
@@ -876,7 +945,7 @@ if ($edgeItems.Count -gt 0) {
                     }
                 }
                 $res = Remove-ForceDirectory "$edgeBase86\Edge" $dryRun $false
-                $appxRes = Remove-AppxWithUnlock "Microsoft.MicrosoftEdge" $dryRun
+                $appxRes = Remove-AppxWithUnlock "Microsoft.MicrosoftEdge" $dryRun @("*DevToolsClient*", "*WebView*")
 
                 if (-not $dryRun) {
                     $shortcuts = @(
@@ -930,7 +999,9 @@ if ($edgeItems.Count -gt 0) {
                             }
                         }
                     }
-                    Get-ScheduledTask -TaskName "*Edge*" -ErrorAction SilentlyContinue | Unregister-ScheduledTask -Confirm:$false -ErrorAction SilentlyContinue
+                    Get-ScheduledTask -ErrorAction SilentlyContinue |
+                        Where-Object { $_.TaskName -like "MicrosoftEdge*" -or $_.TaskPath -like "\Microsoft\Edge*" } |
+                        Unregister-ScheduledTask -Confirm:$false -ErrorAction SilentlyContinue
                 }
                 $res = Remove-ForceDirectory $edgeUpdatePath $dryRun $false
                 $mb = [Math]::Round($res.freed / 1MB, 1)
@@ -959,12 +1030,18 @@ if ($edgeItems.Count -gt 0) {
 
             "edge-lock" {
                 Write-JobEvent -Type "info" -Message "$modeLabel Applying Anti-Reinstall Registry Locks & Update Blockers..." -Progress $p
+                $keepWv2Policy = ($isWebView2Host) -or (-not ($edgeItems -contains "edge-webview2"))
                 $ok = (Set-RegVal "HKLM:\SOFTWARE\Microsoft\EdgeUpdate" "DoNotUpdateToEdgeWithChromium" 1 "DWord" $dryRun) -and
                       (Set-RegVal "HKLM:\SOFTWARE\Policies\Microsoft\EdgeUpdate" "InstallDefault" 0 "DWord" $dryRun) -and
                       (Set-RegVal "HKLM:\SOFTWARE\Policies\Microsoft\EdgeUpdate" "Install{56EB18F8-B008-4CBD-B6D2-8C97FE7E9062}" 0 "DWord" $dryRun) -and
                       (Set-RegVal "HKLM:\SOFTWARE\Policies\Microsoft\EdgeUpdate" "Update{56EB18F8-B008-4CBD-B6D2-8C97FE7E9062}" 0 "DWord" $dryRun) -and
                       (Set-RegVal "HKLM:\SOFTWARE\Policies\Microsoft\EdgeUpdate" "CreateDesktopShortcutDefault" 0 "DWord" $dryRun) -and
                       (Set-RegVal "HKLM:\SOFTWARE\WOW6432Node\Microsoft\EdgeUpdateDev" "AllowUninstall" 1 "DWord" $dryRun)
+                if ($keepWv2Policy) {
+                    $ok = $ok -and
+                          (Set-RegVal "HKLM:\SOFTWARE\Policies\Microsoft\EdgeUpdate" "Install{F3017226-FE2A-4295-8BDF-00C3A9A7E4C5}" 1 "DWord" $dryRun) -and
+                          (Set-RegVal "HKLM:\SOFTWARE\Policies\Microsoft\EdgeUpdate" "Update{F3017226-FE2A-4295-8BDF-00C3A9A7E4C5}" 1 "DWord" $dryRun)
+                }
                 Write-OpResult $ok "$modeLabel Applied Edge anti-reinstall registry locks (DoNotUpdateToEdgeWithChromium=1)" "$modeLabel Failed to apply Edge anti-reinstall HKLM registry locks" $p
             }
 
@@ -1012,7 +1089,12 @@ if ($spaceItems.Count -gt 0) {
             "space-d3dscache" {
                 $res = Remove-ForceDirectory "$env:LOCALAPPDATA\D3DSCache" $dryRun $true
                 $mb = [Math]::Round($res.freed / 1MB, 1)
-                Write-JobEvent -Type "success" -Message "$modeLabel Cleaned DirectX Shader Cache (Freed $mb MB)" -Progress $p -AddFreed $res.freed
+                if ($res.ok) {
+                    Write-JobEvent -Type "success" -Message "$modeLabel Cleaned DirectX Shader Cache (Freed $mb MB)" -Progress $p -AddFreed $res.freed
+                } else {
+                    $remMb = [Math]::Round($res.remaining / 1MB, 1)
+                    Write-JobEvent -Type "warn" -Message "$modeLabel Partially cleaned DirectX Shader Cache (Freed $mb MB; $remMb MB in use)" -Progress $p -AddFreed $res.freed
+                }
             }
             "space-nvidia" {
                 $r1 = Remove-ForceDirectory "$env:LOCALAPPDATA\NVIDIA\DXCache" $dryRun $true
@@ -1022,28 +1104,50 @@ if ($spaceItems.Count -gt 0) {
                 $r5 = Remove-ForceDirectory "$env:LOCALAPPDATA\AMD\GLCache" $dryRun $true
                 $r6 = Remove-ForceDirectory "$env:LOCALAPPDATA\Intel\ShaderCache" $dryRun $true
                 $freed = $r1.freed + $r2.freed + $r3.freed + $r4.freed + $r5.freed + $r6.freed
+                $allOk = $r1.ok -and $r2.ok -and $r3.ok -and $r4.ok -and $r5.ok -and $r6.ok
                 $mb = [Math]::Round($freed / 1MB, 1)
-                Write-JobEvent -Type "success" -Message "$modeLabel Cleaned GPU Shader & Driver Caches ($hwGpuShort) (Freed $mb MB)" -Progress $p -AddFreed $freed
+                if ($allOk) {
+                    Write-JobEvent -Type "success" -Message "$modeLabel Cleaned GPU Shader & Driver Caches ($hwGpuShort) (Freed $mb MB)" -Progress $p -AddFreed $freed
+                } else {
+                    $remMb = [Math]::Round(($r1.remaining + $r2.remaining + $r3.remaining + $r4.remaining + $r5.remaining + $r6.remaining) / 1MB, 1)
+                    Write-JobEvent -Type "warn" -Message "$modeLabel Partially cleaned GPU Shader & Driver Caches (Freed $mb MB; $remMb MB in use)" -Progress $p -AddFreed $freed
+                }
             }
             "space-recyclebin" {
-                $recyclePath = "$sysDriveNoSlash\`$Recycle.Bin"
-                $before = Get-SafeDirSize $recyclePath
+                $fixedRoots = @([System.IO.DriveInfo]::GetDrives() | Where-Object { $_.DriveType -eq [System.IO.DriveType]::Fixed -and $_.IsReady } | ForEach-Object { $_.Name.TrimEnd('\') })
+                if ($fixedRoots.Count -eq 0) { $fixedRoots = @($sysDriveNoSlash) }
+                $before = [int64]0
+                foreach ($dr in $fixedRoots) { $before += Get-SafeDirSize "$dr\`$Recycle.Bin" }
                 if (-not $dryRun) {
                     Clear-RecycleBin -Force -ErrorAction SilentlyContinue
-                    [void](Remove-ForceDirectory $recyclePath $false $true)
+                    foreach ($dr in $fixedRoots) { [void](Remove-ForceDirectory "$dr\`$Recycle.Bin" $false $true) }
                 }
-                $after = if ($dryRun) { 0 } else { Get-SafeDirSize $recyclePath }
+                $after = [int64]0
+                if (-not $dryRun) {
+                    foreach ($dr in $fixedRoots) { $after += Get-SafeDirSize "$dr\`$Recycle.Bin" }
+                }
                 $freed = [Math]::Max([int64]0, [int64]($before - $after))
                 $mb = [Math]::Round($freed / 1MB, 1)
                 Write-JobEvent -Type "success" -Message "$modeLabel Emptied Windows Recycle Bin (Freed $mb MB)" -Progress $p -AddFreed $freed
             }
             "space-winupdate" {
-                if (-not $dryRun) {
-                    foreach ($wuSvc in @("wuauserv", "bits", "UsoSvc", "DoSvc")) {
-                        Stop-Service -Name $wuSvc -Force -ErrorAction SilentlyContinue
+                $stoppedWuSvcs = @()
+                try {
+                    if (-not $dryRun) {
+                        foreach ($wuSvc in @("wuauserv", "bits", "UsoSvc", "DoSvc")) {
+                            $svcObj = Get-Service -Name $wuSvc -ErrorAction SilentlyContinue
+                            if ($null -ne $svcObj -and $svcObj.Status -eq "Running") {
+                                Stop-Service -Name $wuSvc -Force -ErrorAction SilentlyContinue
+                                $stoppedWuSvcs += $wuSvc
+                            }
+                        }
+                    }
+                    $res = Remove-ForceDirectory "$env:SystemRoot\SoftwareDistribution\Download" $dryRun $true
+                } finally {
+                    foreach ($wuSvc in $stoppedWuSvcs) {
+                        Start-Service -Name $wuSvc -ErrorAction SilentlyContinue
                     }
                 }
-                $res = Remove-ForceDirectory "$env:SystemRoot\SoftwareDistribution\Download" $dryRun $true
                 $mb = [Math]::Round($res.freed / 1MB, 1)
                 if ($res.ok) {
                     Write-JobEvent -Type "success" -Message "$modeLabel Cleaned Windows Update Download Cache (Freed $mb MB)" -Progress $p -AddFreed $res.freed
@@ -1061,15 +1165,27 @@ if ($spaceItems.Count -gt 0) {
                 $r3 = Remove-ForceDirectory "$env:LOCALAPPDATA\SquirrelTemp" $dryRun $true
                 $r4 = Remove-ForceDirectory "$env:LOCALAPPDATA\NuGet\v3-cache" $dryRun $true
                 $freed = $r1.freed + $r2.freed + $r3.freed + $r4.freed
+                $allOk = $r1.ok -and $r2.ok -and $r3.ok -and $r4.ok
                 $mb = [Math]::Round($freed / 1MB, 1)
-                Write-JobEvent -Type "success" -Message "$modeLabel Cleaned Package Manager & Installer Caches (Freed $mb MB)" -Progress $p -AddFreed $freed
+                if ($allOk) {
+                    Write-JobEvent -Type "success" -Message "$modeLabel Cleaned Package Manager & Installer Caches (Freed $mb MB)" -Progress $p -AddFreed $freed
+                } else {
+                    $remMb = [Math]::Round(($r1.remaining + $r2.remaining + $r3.remaining + $r4.remaining) / 1MB, 1)
+                    Write-JobEvent -Type "warn" -Message "$modeLabel Partially cleaned Package Manager Caches (Freed $mb MB; $remMb MB in use)" -Progress $p -AddFreed $freed
+                }
             }
             "space-temp" {
                 $r1 = Remove-ForceDirectory "$env:TEMP" $dryRun $true
                 $r2 = Remove-ForceDirectory "$env:SystemRoot\Temp" $dryRun $true
                 $freed = $r1.freed + $r2.freed
+                $allOk = $r1.ok -and $r2.ok
                 $mb = [Math]::Round($freed / 1MB, 1)
-                Write-JobEvent -Type "success" -Message "$modeLabel Cleaned User & System Temp Directories (Freed $mb MB)" -Progress $p -AddFreed $freed
+                if ($allOk) {
+                    Write-JobEvent -Type "success" -Message "$modeLabel Cleaned User & System Temp Directories (Freed $mb MB)" -Progress $p -AddFreed $freed
+                } else {
+                    $remMb = [Math]::Round(($r1.remaining + $r2.remaining) / 1MB, 1)
+                    Write-JobEvent -Type "warn" -Message "$modeLabel Partially cleaned Temp Directories (Freed $mb MB; $remMb MB locked by running apps)" -Progress $p -AddFreed $freed
+                }
             }
             "space-logs" {
                 $r1 = Remove-ForceDirectory "$env:SystemRoot\Logs" $dryRun $true
@@ -1089,8 +1205,14 @@ if ($spaceItems.Count -gt 0) {
                 $r2 = Remove-ForceDirectory "$env:ProgramData\Microsoft\Windows\WER" $dryRun $true
                 $r3 = Remove-ForceDirectory "$env:SystemRoot\Minidump" $dryRun $true
                 $freed = $r1.freed + $r2.freed + $r3.freed
+                $allOk = $r1.ok -and $r2.ok -and $r3.ok
                 $mb = [Math]::Round($freed / 1MB, 1)
-                Write-JobEvent -Type "success" -Message "$modeLabel Cleaned Crash Dumps & Error Reports (Freed $mb MB)" -Progress $p -AddFreed $freed
+                if ($allOk) {
+                    Write-JobEvent -Type "success" -Message "$modeLabel Cleaned Crash Dumps & Error Reports (Freed $mb MB)" -Progress $p -AddFreed $freed
+                } else {
+                    $remMb = [Math]::Round(($r1.remaining + $r2.remaining + $r3.remaining) / 1MB, 1)
+                    Write-JobEvent -Type "warn" -Message "$modeLabel Partially cleaned Crash Dumps & Error Reports (Freed $mb MB; $remMb MB remaining)" -Progress $p -AddFreed $freed
+                }
             }
             "space-thumbs" {
                 $thumbs = @(Get-ChildItem "$env:LOCALAPPDATA\Microsoft\Windows\Explorer\thumbcache_*.db" -Force -ErrorAction SilentlyContinue)
@@ -1162,6 +1284,7 @@ if ($bloatItems.Count -gt 0) {
             Write-JobEvent -Type "info" -Message "$modeLabel Uninstalling Microsoft OneDrive & removing binaries..." -Progress $p
             $odPath = "$env:LOCALAPPDATA\Microsoft\OneDrive"
             $beforeSize = Get-SafeDirSize $odPath
+            $odOk = $true
             if (-not $dryRun) {
                 Stop-Process -Name "OneDrive*" -Force -ErrorAction SilentlyContinue
                 & taskkill.exe /F /IM "OneDrive.exe" /T 2>&1 | Out-Null
@@ -1175,22 +1298,38 @@ if ($bloatItems.Count -gt 0) {
                 } elseif (Test-Path $setup32) {
                     Start-Process -FilePath $setup32 -ArgumentList "/uninstall" -WindowStyle Hidden -Wait -ErrorAction SilentlyContinue
                 }
-                [void](Remove-ForceDirectory $odPath $false $false)
+                $odDirRes = Remove-ForceDirectory $odPath $false $false
+                if (-not $odDirRes.ok) { $odOk = $false }
                 [void](Set-RegVal "HKLM:\SOFTWARE\Policies\Microsoft\Windows\OneDrive" "DisableFileSyncNGSC" 1 "DWord" $false)
                 Backup-RegVal "HKCU:\Software\Microsoft\Windows\CurrentVersion\Run" "OneDrive"
                 Remove-ItemProperty -Path "HKCU:\Software\Microsoft\Windows\CurrentVersion\Run" -Name "OneDrive" -ErrorAction SilentlyContinue
-                New-PSDrive -PSProvider Registry -Root HKEY_CLASSES_ROOT -Name HKCR -ErrorAction SilentlyContinue | Out-Null
-                [void](Set-RegVal "HKCR:\CLSID\{018D5C66-4533-4307-9B53-224DE2ED1FE6}" "System.IsPinnedToNameSpaceTree" 0 "DWord" $false)
-                [void](Set-RegVal "HKCR:\Wow6432Node\CLSID\{018D5C66-4533-4307-9B53-224DE2ED1FE6}" "System.IsPinnedToNameSpaceTree" 0 "DWord" $false)
+                Save-BackupSnapshot
+                [void](Set-RegVal "HKCU:\Software\Classes\CLSID\{018D5C66-4533-4307-9B53-224DE2ED1FE6}" "System.IsPinnedToNameSpaceTree" 0 "DWord" $false)
+                [void](Set-RegVal "HKCU:\Software\Classes\Wow6432Node\CLSID\{018D5C66-4533-4307-9B53-224DE2ED1FE6}" "System.IsPinnedToNameSpaceTree" 0 "DWord" $false)
             }
             $freed = if ($dryRun) { $beforeSize } else { [Math]::Max([int64]0, $beforeSize - (Get-SafeDirSize $odPath)) }
             $mb = [Math]::Round($freed / 1MB, 1)
-            Write-JobEvent -Type "success" -Message "$modeLabel Uninstalled Microsoft OneDrive & unpinned from Explorer (Freed $mb MB)" -Progress $p -AddFreed $freed
+            if ($odOk) {
+                Write-JobEvent -Type "success" -Message "$modeLabel Uninstalled Microsoft OneDrive & unpinned from Explorer (Freed $mb MB)" -Progress $p -AddFreed $freed
+            } else {
+                Write-JobEvent -Type "warn" -Message "$modeLabel Partially removed OneDrive (Freed $mb MB; some files locked until reboot)" -Progress $p -AddFreed $freed
+            }
         } elseif ($patternMap.ContainsKey($bId)) {
             $pat = $patternMap[$bId]
             $res = Remove-AppxWithUnlock $pat $dryRun
             $mb = [Math]::Round($res.freed / 1MB, 1)
-            Write-JobEvent -Type "success" -Message "$modeLabel Removed package '$pat' & deprovisioned from image (Freed $mb MB)" -Progress $p -AddFreed $res.freed
+            if ($res.ok) {
+                $scopeNote = if ($dryRun) {
+                    "would remove & deprovision from image"
+                } elseif ($res.provisionedOk) {
+                    "removed & deprovisioned from image"
+                } else {
+                    "removed for current user (run as Administrator to deprovision)"
+                }
+                Write-JobEvent -Type "success" -Message "$modeLabel Package '$pat' $scopeNote (Freed $mb MB)" -Progress $p -AddFreed $res.freed
+            } else {
+                Write-JobEvent -Type "error" -Message "$modeLabel Failed to fully remove package '$pat' ($($res.failed) package(s) still present)" -Progress $p -AddFreed $res.freed
+            }
         }
     }
 }
@@ -1258,6 +1397,7 @@ if ($perfItems.Count -gt 0) {
                     } catch {
                         $ok = $false
                     }
+                    Save-BackupSnapshot
                 }
                 Write-OpResult $ok "$modeLabel Removed secret Edge & Chrome/Brave background startup pre-launchers from HKCU\Run" "$modeLabel Failed to remove startup browser pre-launchers" $p
             }
@@ -1281,6 +1421,7 @@ if ($perfItems.Count -gt 0) {
                     } catch {
                         $ok = $false
                     }
+                    Save-BackupSnapshot
                 }
                 $bloatSummary = if ($dryRun -and $bloatTargets.Count -gt 0) {
                     "$modeLabel Would remove startup tray bloat ($($bloatTargets -join ', ')) from HKCU\Run"
@@ -1303,10 +1444,24 @@ if ($perfItems.Count -gt 0) {
                     if ($activeRaw -match '([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12})') {
                         $prevGuid = $Matches[1]
                     }
+                    $prevPciAspm = $null
+                    $prevUsbSuspend = $null
+                    try {
+                        $pciQ = (& powercfg.exe /query 381b4222-f694-41f0-9685-ff5bb260df2e SUB_PCIEXPRESS ee12f906-d277-404b-b6da-e5fa1a576df5 2>$null) -join "`n"
+                        if ($pciQ -match 'Current AC Power Setting Index:\s*0x([0-9a-fA-F]+)') {
+                            $prevPciAspm = [Convert]::ToInt32($Matches[1], 16)
+                        }
+                        $usbQ = (& powercfg.exe /query 381b4222-f694-41f0-9685-ff5bb260df2e 2a737441-1930-4402-8d77-b2bebba308a3 48e6b7a6-50f5-4782-a5d4-53bb8f07e226 2>$null) -join "`n"
+                        if ($usbQ -match 'Current AC Power Setting Index:\s*0x([0-9a-fA-F]+)') {
+                            $prevUsbSuspend = [Convert]::ToInt32($Matches[1], 16)
+                        }
+                    } catch {}
                     $script:BackupData.powerPlan = [ordered]@{
                         previousActiveGuid = $prevGuid
                         createdSchemeGuids = @()
                         reusedSchemeGuid   = $null
+                        prevBalancedPciAspm    = $prevPciAspm
+                        prevBalancedUsbSuspend = $prevUsbSuspend
                     }
                 }
                 if ($powerPlanMode -eq "ac-balanced") {
@@ -1317,6 +1472,7 @@ if ($perfItems.Count -gt 0) {
                         & powercfg.exe /setacvalueindex SCHEME_CURRENT 2a737441-1930-4402-8d77-b2bebba308a3 48e6b7a6-50f5-4782-a5d4-53bb8f07e226 0 2>&1 | Out-Null
                         & powercfg.exe /setactive SCHEME_CURRENT 2>&1 | Out-Null
                         if ($LASTEXITCODE -ne 0) { $ok = $false }
+                        Save-BackupSnapshot
                     }
                     Write-OpResult $ok "$modeLabel Tuned Balanced AC Power Plan for $hwCpuShort (AC PCIe ASPM & USB Selective Suspend Off; DC battery savings preserved)" "$modeLabel Failed to tune Balanced AC Power Plan" $p
                 } else {
@@ -1361,6 +1517,7 @@ if ($perfItems.Count -gt 0) {
                         & powercfg.exe /setacvalueindex SCHEME_CURRENT 2a737441-1930-4402-8d77-b2bebba308a3 48e6b7a6-50f5-4782-a5d4-53bb8f07e226 0 2>&1 | Out-Null
                         & powercfg.exe /setactive SCHEME_CURRENT 2>&1 | Out-Null
                         if ($LASTEXITCODE -ne 0) { $ok = $false }
+                        Save-BackupSnapshot
                     }
                     Write-OpResult $ok "$modeLabel Unlocked & Activated Ultimate Performance Power Plan for $hwCpuShort (PCIe ASPM & USB Selective Suspend Off)" "$modeLabel Failed to activate Ultimate Performance Power Plan" $p
                 }
@@ -1586,6 +1743,7 @@ if ($tweakItems.Count -gt 0) {
                     }
                     & powercfg.exe /h off 2>&1 | Out-Null
                     if ($LASTEXITCODE -ne 0) { $ok = $false }
+                    Save-BackupSnapshot
                 }
                 Write-OpResult $ok "$modeLabel Disabled Hibernation (powercfg /h off)" "$modeLabel Failed to disable Hibernation" $p
             }

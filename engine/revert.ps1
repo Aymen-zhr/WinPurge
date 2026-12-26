@@ -1,4 +1,4 @@
-﻿# WinPurge - Restore Windows Performance Defaults (engine/revert.ps1)
+# WinPurge - Restore Windows Performance Defaults (engine/revert.ps1)
 param(
     [Parameter(Mandatory=$true)][string]$LogFile,
     [string]$BackupFile = "",
@@ -345,6 +345,9 @@ $script:BackupCreatedKeys = New-Object System.Collections.Generic.List[string]
 $script:BackupSvcMap = @{}
 $script:ConsumedBackupSvc = @{}
 $script:BackupPrevPlanGuid = ""
+$script:BackupPrevPciAspm = $null
+$script:BackupPrevUsbSuspend = $null
+$script:BackupHadPowerPlan = $false
 $script:BackupCreatedSchemes = New-Object 'System.Collections.Generic.HashSet[string]' ([System.StringComparer]::OrdinalIgnoreCase)
 $script:BackupHibernation = $null
 
@@ -353,14 +356,37 @@ if (-not [string]::IsNullOrWhiteSpace($BackupFile) -and (Test-Path -LiteralPath 
     $candidateBackups = @(Get-Item -LiteralPath $BackupFile -ErrorAction SilentlyContinue)
 } else {
     $repoRoot = Split-Path -Parent $PSScriptRoot
-    $jobsDir = Join-Path $repoRoot ".jobs"
-    if (Test-Path -LiteralPath $jobsDir) {
-        $candidateBackups = @(
-            Get-ChildItem -LiteralPath $jobsDir -Filter "backup_*.json" -File -ErrorAction SilentlyContinue |
-                Where-Object { $_.Name -notlike "*.reverted.json" } |
-                Sort-Object CreationTimeUtc, LastWriteTimeUtc
-        )
+    $searchDirs = New-Object System.Collections.Generic.List[string]
+    if (-not [string]::IsNullOrWhiteSpace($LogFile)) {
+        $logParent = Split-Path -Parent $LogFile
+        if (-not [string]::IsNullOrWhiteSpace($logParent)) {
+            $null = $searchDirs.Add($logParent)
+        }
     }
+    $repoJobs = Join-Path $repoRoot ".jobs"
+    if (-not ($searchDirs -contains $repoJobs)) {
+        $null = $searchDirs.Add($repoJobs)
+    }
+    $localAppJobs = Join-Path ([Environment]::GetFolderPath('LocalApplicationData')) "WinPurge\jobs"
+    if (-not ($searchDirs -contains $localAppJobs)) {
+        $null = $searchDirs.Add($localAppJobs)
+    }
+    $seenBackupPaths = New-Object 'System.Collections.Generic.HashSet[string]' ([System.StringComparer]::OrdinalIgnoreCase)
+    $collected = New-Object System.Collections.Generic.List[System.IO.FileInfo]
+    foreach ($sDir in $searchDirs) {
+        if (Test-Path -LiteralPath $sDir) {
+            $found = @(
+                Get-ChildItem -LiteralPath $sDir -Filter "backup_*.json" -File -ErrorAction SilentlyContinue |
+                    Where-Object { $_.Name -notlike "*.reverted.json" }
+            )
+            foreach ($fi in $found) {
+                if ($seenBackupPaths.Add($fi.FullName)) {
+                    $null = $collected.Add($fi)
+                }
+            }
+        }
+    }
+    $candidateBackups = @($collected | Sort-Object CreationTimeUtc, LastWriteTimeUtc)
 }
 
 foreach ($bf in $candidateBackups) {
@@ -396,8 +422,15 @@ foreach ($bf in $candidateBackups) {
             }
         }
         if ($null -ne $bObj.powerPlan) {
+            $script:BackupHadPowerPlan = $true
             if ([string]::IsNullOrWhiteSpace($script:BackupPrevPlanGuid) -and -not [string]::IsNullOrWhiteSpace([string]$bObj.powerPlan.previousActiveGuid)) {
                 $script:BackupPrevPlanGuid = [string]$bObj.powerPlan.previousActiveGuid
+            }
+            if ($null -eq $script:BackupPrevPciAspm -and $null -ne $bObj.powerPlan.PSObject.Properties["prevBalancedPciAspm"] -and $null -ne $bObj.powerPlan.prevBalancedPciAspm) {
+                $script:BackupPrevPciAspm = [int]$bObj.powerPlan.prevBalancedPciAspm
+            }
+            if ($null -eq $script:BackupPrevUsbSuspend -and $null -ne $bObj.powerPlan.PSObject.Properties["prevBalancedUsbSuspend"] -and $null -ne $bObj.powerPlan.prevBalancedUsbSuspend) {
+                $script:BackupPrevUsbSuspend = [int]$bObj.powerPlan.prevBalancedUsbSuspend
             }
             if ($null -ne $bObj.powerPlan.createdSchemeGuids) {
                 foreach ($cg in @($bObj.powerPlan.createdSchemeGuids)) {
@@ -410,7 +443,9 @@ foreach ($bf in $candidateBackups) {
         if ($null -eq $script:BackupHibernation -and $null -ne $bObj.hibernation) {
             $script:BackupHibernation = $bObj.hibernation
         }
-    } catch {}
+    } catch {
+        Write-JobEvent -Type "warn" -Message "Skipped unreadable/corrupt backup file '$($bf.Name)': $($_.Exception.Message)" -Progress 3
+    }
 }
 
 function Write-Op([bool]$Ok, [string]$OkMsg, [string]$FailMsg) {
@@ -440,7 +475,7 @@ if ($ShowTerminal) {
 
 Write-JobEvent -Type "step" -Message "$modeLabel Restoring Windows performance registry and service defaults..." -Progress 3
 if ($script:BackupFilesLoaded.Count -gt 0) {
-    Write-JobEvent -Type "info" -Message "$modeLabel Loaded $($script:BackupFilesLoaded.Count) backup snapshot(s) from .jobs/ for exact state restoration." -Progress 4
+    Write-JobEvent -Type "info" -Message "$modeLabel Loaded $($script:BackupFilesLoaded.Count) backup snapshot(s) for exact state restoration." -Progress 4
 }
 
 # 1. Power plan -> Balanced (or backed-up non-Ultimate plan), restore Balanced PCIe ASPM & USB Suspend, and clean up created Ultimate Performance schemes
@@ -478,10 +513,14 @@ if (-not $DryRun) {
         }
     }
 
-    # Restore Balanced AC PCIe ASPM (1 = Moderate power savings) & AC USB Selective Suspend (1 = Enabled)
-    & powercfg.exe /setacvalueindex $balancedGuid SUB_PCIEXPRESS ee12f906-d277-404b-b6da-e5fa1a576df5 1 2>&1 | Out-Null
-    & powercfg.exe /setacvalueindex $balancedGuid 2a737441-1930-4402-8d77-b2bebba308a3 48e6b7a6-50f5-4782-a5d4-53bb8f07e226 1 2>&1 | Out-Null
-    & powercfg.exe /setactive SCHEME_CURRENT 2>&1 | Out-Null
+    # Restore Balanced AC PCIe ASPM & AC USB Selective Suspend (exact backed-up value, or defaults only when restoring Balanced)
+    if ($targetPlanGuid -ieq $balancedGuid -or $script:BackupHadPowerPlan) {
+        $pciTarget = if ($null -ne $script:BackupPrevPciAspm) { [int]$script:BackupPrevPciAspm } else { 1 }
+        $usbTarget = if ($null -ne $script:BackupPrevUsbSuspend) { [int]$script:BackupPrevUsbSuspend } else { 1 }
+        & powercfg.exe /setacvalueindex $balancedGuid SUB_PCIEXPRESS ee12f906-d277-404b-b6da-e5fa1a576df5 $pciTarget 2>&1 | Out-Null
+        & powercfg.exe /setacvalueindex $balancedGuid 2a737441-1930-4402-8d77-b2bebba308a3 48e6b7a6-50f5-4782-a5d4-53bb8f07e226 $usbTarget 2>&1 | Out-Null
+        & powercfg.exe /setactive SCHEME_CURRENT 2>&1 | Out-Null
+    }
 
     # Clean up duplicated Ultimate Performance schemes
     $schemesToDelete = New-Object 'System.Collections.Generic.HashSet[string]' ([System.StringComparer]::OrdinalIgnoreCase)

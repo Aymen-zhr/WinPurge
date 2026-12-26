@@ -1,0 +1,152 @@
+import "fonts/Geist-Regular.ttf";
+import "fonts/Geist-Medium.ttf";
+import "fonts/Geist-SemiBold.ttf";
+import "fonts/Geist-Bold.ttf";
+import "fonts/GeistMono-Regular.ttf";
+import "fonts/GeistMono-Medium.ttf";
+
+// Authentic Windows 11 Fluent 2 design tokens (Settings / Winhance / PowerToys)
+// Neutral Mica charcoal canvas, soft translucent layered cards, restrained Crimson accent.
+export struct ActionItemData {
+    id: string,
+    title: string,
+    subtitle: string,
+    why: string,
+    status-label: string,
+    status-kind: int, // 0 neutral, 1 done, 2 warn, 3 advanced
+    size-label: string,
+    size-ratio: float,
+    is-selected: bool,
+    is-applied: bool,
+    is-checkbox: bool,
+    expanded: bool,
+    disabled: bool,
+}
+
+export struct ActionRowPair {
+    has-left: bool,
+    left: ActionItemData,
+    has-right: bool,
+    right: ActionItemData,
+}
+
+export struct DriveItemData {
+    letter: string,
+    model: string,
+    bus-type: string,
+    used-pct: float,
+    free-label: string,
+    total-label: string,
+    health-label: string,
+    healthy: bool,
+}
+
+export struct ProcessItemData {
+    name: string,
+    pid: string,
+    cpu-label: string,
+    ram-label: string,
+    ram-pct: float,
+}
+
+export struct CoreMetricData {
+    label: string,
+    pct: float,
+}
+
+export struct SubsystemData {
+    label: string,
+    score: int,
+    tone: int, // 0 ok, 1 warn, 2 danger
+}
+
+export struct LogEventData {
+    ts: string,
+    event-type: string,
+    msg: string,
+    level: int, // 0 info, 1 ok, 2 warn, 3 error, 4 done
+}
+
+export struct QuickFindData {
+    is-page: bool,
+    page-index: int,
+    group-key: int,
+    id: string,
+    title: string,
+    subtitle: string,
+    meta-label: string,
+    is-warn: bool,
+    is-selected: bool,
+    is-applied: bool,
+}
+
+export struct ReviewItemData {
+    group-label: string,
+    title: string,
+    size-label: string,
+}
+
+export global Theme {
+    in-out property <bool> is-light: false;
+
+    // Upgraded crisp static OFL typography (Geist + Geist Mono)
+    out property <string> font: "Geist";
+    out property <string> font-mono: "Geist Mono";
+
+    // Authentic Win11 Mica-matched layered surfaces
+    out property <color> bg: is-light ? #f3f3f3 : #202020;
+    out property <color> nav-bg: is-light ? #f3f3f3 : #1c1c1c;
+    out property <color> card: is-light ? #ffffffb8 : #ffffff0d;
+    out property <color> card-solid: is-light ? #fbfbfb : #2b2b2b;
+    out property <color> card-hover: is-light ? #ffffffe6 : #ffffff13;
+    out property <color> card-pressed: is-light ? #f9f9f9 : #ffffff08;
+    out property <color> card-subtle: is-light ? #00000006 : #ffffff06;
+    out property <color> dialog-bg: is-light ? #ffffff : #2c2c2c;
+    out property <color> dialog-footer: is-light ? #f3f3f3 : #202020;
+
+    // Win11 quiet borders (1px elevation hairlines)
+    out property <color> border: is-light ? #00000012 : #ffffff12;
+    out property <color> border-strong: is-light ? #00000024 : #ffffff24;
+    out property <color> divider: is-light ? #00000010 : #ffffff12;
+    out property <color> specular: is-light ? #ffffffb8 : #ffffff14;
+    out property <color> console-bg: is-light ? #f7f7f7 : #161616;
+
+    // Control fills
+    out property <color> ctl-bg: is-light ? #ffffffcc : #ffffff0f;
+    out property <color> ctl-hover: is-light ? #f9f9f9 : #ffffff17;
+    out property <color> ctl-pressed: is-light ? #f0f0f0 : #ffffff0a;
+    out property <color> ctl-border: is-light ? #00000018 : #ffffff1a;
+    out property <color> input-bg: is-light ? #ffffffcc : #ffffff0c;
+    out property <color> track: is-light ? #00000014 : #ffffff14;
+    out property <color> nav-hover: is-light ? #0000000a : #ffffff0c;
+    out property <color> nav-active: is-light ? #0000000f : #ffffff11;
+    out property <color> backdrop: is-light ? #00000048 : #00000066;
+
+    // Text hierarchy (Win11 TextFillColorPrimary / Secondary / Tertiary)
+    out property <color> text: is-light ? #1b1b1b : #ffffff;
+    out property <color> text-secondary: is-light ? #5d5d5d : #c5c5c5;
+    out property <color> text-tertiary: is-light ? #757575 : #8e8e8e;
+
+    // Restrained Windows Crimson accent (used strictly for active pill, toggles, primary CTA & bars)
+    out property <color> accent: is-light ? #c42b1c : #e11d48;
+    out property <color> accent-hover: is-light ? #b02518 : #f43f5e;
+    out property <color> accent-pressed: is-light ? #961f14 : #be123c;
+    out property <color> accent-text: is-light ? #b02518 : #fb7185;
+    out property <color> accent-soft: is-light ? #c42b1c14 : #e11d4822;
+    out property <color> on-accent: #ffffff;
+
+    // Operational semantic colors (Win11 InfoBar / Status palette)
+    out property <color> ok: is-light ? #0f7b0f : #6ccb5f;
+    out property <color> ok-bg: is-light ? #dff6dd : #393d1b;
+    out property <color> warn: is-light ? #9d5d00 : #fce100;
+    out property <color> warn-bg: is-light ? #fff4ce : #433519;
+    out property <color> warn-border: is-light ? #e5c66b : #635128;
+    out property <color> danger: is-light ? #c42b1c : #ff99a4;
+    out property <color> danger-bg: is-light ? #fde7e9 : #442726;
+    out property <color> info-bg: is-light ? #f4f4f4 : #ffffff0b;
+    out property <color> series-b: is-light ? #5d5d5d : #b8b8b8;
+
+    // Win11 Fluent 2 radii
+    out property <length> r-sm: 4px;
+    out property <length> r-card: 8px;
+}
